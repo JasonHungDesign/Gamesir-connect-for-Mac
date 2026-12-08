@@ -93,7 +93,7 @@ struct TopBar: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(.white)
                     .tracking(0.6)
-                Text("PAD")
+                Text("CONNECT")
                     .font(.system(size: 8.5, weight: .heavy))
                     .foregroundColor(P.accent)
                     .tracking(2.4)

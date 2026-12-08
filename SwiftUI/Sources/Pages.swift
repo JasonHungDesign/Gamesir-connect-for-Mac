@@ -102,7 +102,7 @@ struct DashboardPage: View {
 
     private var stage: some View {
         VStack(spacing: 0) {
-            PadStage(title: model.info?.model.isEmpty == false ? model.info!.model.uppercased() : "GAMESIR PAD",
+            PadStage(title: model.info?.model.isEmpty == false ? model.info!.model.uppercased() : "GAMESIR CONNECT",
                      subtitle: model.connected ? (model.info?.transport == "Bluetooth" ? "BLE" : "USB") : nil,
                      scaleLimit: 0.78, realistic: model.usesT4NProLayout)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

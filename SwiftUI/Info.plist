@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>GameSir T4N Pro 超新星设置版</string>
+	<string>GameSir Connect</string>
 	<key>CFBundleDisplayName</key>
-	<string>GameSir T4N Pro 超新星设置版</string>
+	<string>GameSir Connect</string>
 	<key>CFBundleExecutable</key>
 	<string>GameSirPad</string>
 	<key>CFBundleIdentifier</key>
@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>9</string>
+	<string>10</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>

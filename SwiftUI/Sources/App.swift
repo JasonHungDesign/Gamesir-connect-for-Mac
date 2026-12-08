@@ -14,7 +14,7 @@ struct GameSirPadApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("") {
+        WindowGroup("GameSir Connect") {
             ContentView()
                 .environmentObject(model)
                 .environmentObject(L10n.shared)

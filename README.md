@@ -1,4 +1,4 @@
-# gsctl — 在 macOS 上改 GameSir 手柄的按键映射
+# GameSir Connect for macOS
 
 不需要驱动，不需要 Windows，不需要装 Connect。
 有线插上就能读写手柄里存的配置。
@@ -17,10 +17,10 @@ GameSir 没做 Mac 版配置软件。但 `GameSir Connect` 是 Electron 应用�
 
 ```bash
 bash SwiftUI/build.sh
-open "SwiftUI/build/GameSir T4N Pro 超新星设置版.app"
+open "SwiftUI/build/GameSir Connect.app"
 ```
 
-App 文件名和 Bundle ID 固定为 `GameSir T4N Pro 超新星设置版.app` 和
+App 文件名和 Bundle ID 固定为 `GameSir Connect.app` 和
 `com.hung.gamesir.t4npro.supernova`。更新通过 `SwiftUI/Info.plist` 的版本号区分。
 使用 `bash SwiftUI/build.sh --install` 可安装到用户的「应用程序」文件夹。
 更新后如果旧窗口还开着，退出 App 再打开同一路径即可。
