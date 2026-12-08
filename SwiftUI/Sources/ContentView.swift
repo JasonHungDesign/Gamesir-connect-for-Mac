@@ -1,0 +1,133 @@
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject private var l10n = L10n.shared
+    @State private var page: Page = .dashboard
+
+    init() {
+        // 便于截图验收：--page=buttons 之类直接落到指定面板
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--page=") }),
+           let p = Page(rawValue: String(arg.dropFirst("--page=".count))) {
+            _page = State(initialValue: p)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TopBar(page: page, onNavigate: { p in
+                withAnimation(.easeOut(duration: 0.12)) { page = p }
+            })
+
+            pageContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if page != .tester { BottomBar(page: page) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(P.bg)
+        .overlay(alignment: .bottom) { toastLayer }
+        .sheet(isPresented: $model.showDiagnostics) {
+            DiagnosticsView().environmentObject(model)
+        }
+        .preferredColorScheme(.dark)
+        .id(l10n.code)
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        if model.usesT4NProLayout && page.isPadSettings {
+            SAPJoySettingsPage(page: page).id(page)
+        } else {
+            switch page {
+            case .dashboard:  DashboardPage(onNavigate: { page = $0 })
+            case .buttons:    ButtonsPage()
+            case .sticks:     SticksPage()
+            case .motion:     MotionPage()
+            case .triggers:   TriggersPage()
+            case .vibrations: VibrationsPage()
+            case .lights:     LightsPage()
+            case .tester:     GamepadTestPage()
+            }
+        }
+    }
+
+    private var toastLayer: some View {
+        Group {
+            if let text = model.toast {
+                Text(text)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.black.opacity(0.72))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                            )
+                    )
+                    .padding(.bottom, 52)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+        }
+    }
+}
+
+// MARK: - 诊断
+
+struct DiagnosticsView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(L10n.shared.t("HID diagnostics"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(P.text)
+                Spacer()
+                Text(model.connected ? "\(L10n.shared.t("Connected short")) · \(model.modeLabel)" : model.offlineStatus)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(model.connected ? P.accent : P.text3)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 10)
+
+            SoftDivider()
+
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(model.diagnostics.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(line.hasPrefix("✓") ? P.accent : P.text2)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+
+            SoftDivider()
+
+            HStack(spacing: 8) {
+                GhostDarkButton(title: L10n.shared.t("Clear channel cache")) {
+                    model.clearComboCache()
+                    model.scheduleScan(after: 0)
+                }
+                GhostDarkButton(title: L10n.shared.t("Rescan")) { model.scheduleScan(after: 0) }
+                Spacer(minLength: 0)
+                GhostDarkButton(title: L10n.shared.t("Close")) { dismiss() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 620, height: 440)
+        .background(P.bg)
+        .preferredColorScheme(.dark)
+    }
+}

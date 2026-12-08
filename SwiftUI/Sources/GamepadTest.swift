@@ -1,0 +1,445 @@
+import AppKit
+import Combine
+import GameController
+import SwiftUI
+
+struct GamepadSample: Equatable {
+    var pressed: Set<UInt8>
+    var left: CGPoint
+    var right: CGPoint
+    var lt: Double
+    var rt: Double
+
+    static let home: UInt8 = 250
+    static let mode: UInt8 = 251
+    static let standardButtons: [UInt8] = [1, 0, 3, 2, 4, 7, 5, 8, 6, 9, 14, 12, 13, 15]
+    static let sapJoyButtons = standardButtons + [10, 11, 45, home, mode, 36, 37]
+
+    static func label(for id: UInt8) -> String {
+        switch id {
+        case home: return "Home"
+        case mode: return "M"
+        default: return PadArt.backKeyLabel(id, t4nPro: true)
+        }
+    }
+
+    static func sapJoy(reportID: UInt32, bytes: [UInt8]) -> GamepadSample? {
+        guard let frame = SAPJoyReportCodec.inputFrame(callbackReportID: reportID, bytes: bytes,
+                                                      expectedReportID: 0x06, object: 0x0A,
+                                                      operation: 0x03),
+              frame.count >= 26, frame[0] == 0x1A else { return nil }
+        let data = Array(frame.dropFirst(3).prefix(10))
+        func axis(_ index: Int) -> CGFloat {
+            let centered = Double(data[index]) - 128
+            return CGFloat(centered / (centered < 0 ? 128 : 127))
+        }
+        // The live state bitfield here is specific to the older SAPJoy family.
+        let buttons: [(Int, Int, UInt8)] = [
+            (6, 0, 0), (6, 1, 1), (6, 2, 2), (6, 3, 3),
+            (6, 4, 4), (6, 5, 5), (6, 6, 6), (6, 7, 7),
+            (7, 0, 8), (7, 1, 9), (7, 2, 10), (7, 3, 11),
+            (7, 4, 12), (7, 5, 13), (7, 6, 14), (7, 7, 15),
+            (8, 0, home), (8, 1, 45), (8, 2, mode), (9, 0, 36), (9, 1, 37),
+        ]
+        return GamepadSample(pressed: Set(buttons.compactMap { byte, bit, id in
+            data[byte] & (1 << bit) != 0 ? id : nil
+        }), left: CGPoint(x: axis(0), y: -axis(1)),
+           right: CGPoint(x: axis(2), y: -axis(3)),
+           lt: Double(data[4]) / 255, rt: Double(data[5]) / 255)
+    }
+
+    static func systemButtons(_ pad: GCExtendedGamepad) -> [UInt8: GCControllerButtonInput] {
+        var buttons: [UInt8: GCControllerButtonInput] = [
+            0: pad.buttonB, 1: pad.buttonA, 2: pad.buttonY, 3: pad.buttonX,
+            4: pad.leftShoulder, 5: pad.leftTrigger, 7: pad.rightShoulder, 8: pad.rightTrigger,
+            12: pad.dpad.left, 13: pad.dpad.right, 14: pad.dpad.up, 15: pad.dpad.down,
+        ]
+        buttons[6] = pad.leftThumbstickButton
+        buttons[9] = pad.rightThumbstickButton
+        buttons[10] = pad.buttonOptions
+        buttons[11] = pad.buttonMenu
+        buttons[45] = pad.buttons[GCInputButtonShare]
+        buttons[home] = pad.buttonHome
+        return buttons
+    }
+
+    static func system(_ pad: GCExtendedGamepad, buttons: [UInt8: GCControllerButtonInput]) -> GamepadSample {
+        GamepadSample(pressed: Set(buttons.compactMap { $0.value.isPressed ? $0.key : nil }),
+                      left: CGPoint(x: CGFloat(pad.leftThumbstick.xAxis.value),
+                                    y: CGFloat(pad.leftThumbstick.yAxis.value)),
+                      right: CGPoint(x: CGFloat(pad.rightThumbstick.xAxis.value),
+                                     y: CGFloat(pad.rightThumbstick.yAxis.value)),
+                      lt: Double(pad.leftTrigger.value), rt: Double(pad.rightTrigger.value))
+    }
+}
+
+@MainActor
+private final class GamepadTestMonitor: ObservableObject {
+    enum Status: Equatable { case searching, permission, unavailable, waiting, live }
+
+    struct Press: Identifiable {
+        let id: Int
+        let controls: [UInt8]
+    }
+
+    @Published private(set) var status: Status = .searching
+    @Published private(set) var deviceName: String?
+    @Published private(set) var isSAPJoy = false
+    @Published private(set) var controls = GamepadSample.standardButtons
+    @Published private(set) var sample: GamepadSample?
+    @Published private(set) var presses: [Press] = []
+
+    private var latest: GamepadSample?
+    private var pending: [Press] = []
+    private var pressNumber = 0
+    private var controller: GCController?
+
+    func connect(using model: AppModel) {
+        detach(from: model)
+        if model.detectedSAPJoy {
+            isSAPJoy = true
+            deviceName = model.info?.model ?? "GameSir T4N Pro"
+            controls = GamepadSample.sapJoyButtons
+            if model.needsInputMonitoring {
+                status = .permission
+            } else if !model.connected {
+                status = model.phase == .scanning ? .waiting : .unavailable
+            } else {
+                let started = model.startGamepadInput { [weak self] input in
+                    // The SAPJoy callback is scheduled on the macOS main run loop.
+                    MainActor.assumeIsolated { self?.receive(input) }
+                }
+                status = started ? .waiting : .unavailable
+            }
+            return
+        }
+        let candidates = GCController.controllers().filter { $0.extendedGamepad != nil }
+        guard let next = candidates.first(where: { $0.vendorName?.localizedCaseInsensitiveContains("GameSir") == true })
+                ?? GCController.current.flatMap({ active in candidates.contains(where: { $0 === active }) ? active : nil })
+                ?? candidates.first, let pad = next.extendedGamepad else { return }
+        controller = next
+        next.handlerQueue = .main
+        deviceName = next.vendorName ?? next.productCategory
+        let buttons = GamepadSample.systemButtons(pad)
+        controls = GamepadSample.sapJoyButtons.filter { buttons[$0] != nil }
+        pad.valueChangedHandler = { [weak self] profile, _ in
+            MainActor.assumeIsolated {
+                self?.receive(GamepadSample.system(profile, buttons: buttons))
+            }
+        }
+        latest = GamepadSample.system(pad, buttons: buttons)
+        present()
+    }
+
+    func detach(from model: AppModel) {
+        if isSAPJoy { model.stopGamepadInput() }
+        controller?.extendedGamepad?.valueChangedHandler = nil
+        controller = nil
+        latest = nil
+        sample = nil
+        deviceName = nil
+        isSAPJoy = false
+        status = .searching
+        controls = GamepadSample.standardButtons
+        clear()
+    }
+
+    private func receive(_ input: GamepadSample) {
+        let down = input.pressed.subtracting(latest?.pressed ?? [])
+        latest = input
+        if !down.isEmpty {
+            pressNumber += 1
+            let event = Press(id: pressNumber, controls: controls.filter { down.contains($0) })
+            pending.insert(event, at: 0)
+            if pending.count > 10 { pending.removeLast() }
+        }
+    }
+
+    // Keep button edges at device rate and present the resulting state at display rate.
+    func present() {
+        if let latest {
+            if status != .live { status = .live }
+            if sample != latest { sample = latest }
+        }
+        if !pending.isEmpty {
+            presses = Array((pending + presses).prefix(10))
+            pending.removeAll(keepingCapacity: true)
+        }
+    }
+
+    func clear() {
+        pending.removeAll(keepingCapacity: true)
+        presses.removeAll(keepingCapacity: true)
+        pressNumber = 0
+    }
+}
+
+struct GamepadTestPage: View {
+    @EnvironmentObject private var model: AppModel
+    @StateObject private var input = GamepadTestMonitor()
+    private let ticks = Timer.publish(every: 1.0 / 60, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        TestPadFace(sample: input.sample, realistic: model.usesT4NProLayout || input.isSAPJoy)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 357)
+                        buttonPanel
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(spacing: 12) {
+                        analogPanel
+                        historyPanel
+                    }
+                    .frame(width: 306)
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: 1310)
+            .frame(maxWidth: .infinity)
+        }
+        .onAppear { input.connect(using: model) }
+        .onDisappear { input.detach(from: model) }
+        .onReceive(ticks) { _ in input.present() }
+        .onChange(of: model.phase) { _ in input.connect(using: model) }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
+            if !model.detectedSAPJoy { input.connect(using: model) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
+            if !model.detectedSAPJoy { input.connect(using: model) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            input.detach(from: model)
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L10n.shared.t("Gamepad test"))
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(P.text)
+                Text(L10n.shared.t("Test instruction"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(P.text2)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 5) {
+                Label(input.deviceName ?? L10n.shared.t("Test idle"),
+                      systemImage: input.status == .live ? "checkmark.circle.fill" : "gamecontroller")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(input.status == .live ? Color(hex: 0x68D8AE) : P.text2)
+                if let statusDetail {
+                    Text(statusDetail).font(.system(size: 11)).foregroundStyle(P.text2)
+                }
+            }
+            if input.status == .unavailable || input.status == .searching || input.status == .waiting {
+                Button(L10n.shared.t("Test retry")) {
+                    if model.detectedSAPJoy && !model.connected {
+                        model.scheduleScan(after: 0)
+                    } else {
+                        input.connect(using: model)
+                    }
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(.bottom, 1)
+    }
+
+    private var statusDetail: String? {
+        switch input.status {
+        case .searching: return nil
+        case .permission: return L10n.shared.t("SAPJoy input monitoring required")
+        case .unavailable: return L10n.shared.t("Test stream unavailable")
+        case .waiting: return L10n.shared.t("Test waiting")
+        case .live: return L10n.shared.t(input.isSAPJoy ? "Test mapped source" : "Test system source")
+        }
+    }
+
+    private var buttonPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Test buttons")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 11),
+                      alignment: .leading, spacing: 6) {
+                ForEach(input.controls, id: \.self) { id in
+                    let pressed = input.sample?.pressed.contains(id) == true
+                    Text(GamepadSample.label(for: id))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(pressed ? .white : P.text2)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 27)
+                        .background(pressed ? P.accent : Color.white.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+        }
+        .padding(13)
+        .background(P.card, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var analogPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 11) {
+                stick("Test left stick", point: input.sample?.left)
+                stick("Test right stick", point: input.sample?.right)
+            }
+            trigger("LT", value: input.sample?.lt)
+            trigger("RT", value: input.sample?.rt)
+        }
+        .padding(14)
+        .background(P.card, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func stick(_ key: String, point: CGPoint?) -> some View {
+        VStack(spacing: 7) {
+            sectionTitle(key)
+            ZStack {
+                Circle().fill(Color.black.opacity(0.18))
+                Circle().strokeBorder(Color.white.opacity(0.21), lineWidth: 1)
+                Rectangle().fill(Color.white.opacity(0.12)).frame(width: 82, height: 1)
+                Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 82)
+                if let point {
+                    Circle().fill(Color(hex: 0x68D8AE))
+                        .frame(width: 8, height: 8)
+                        .offset(x: point.x * 39, y: -point.y * 39)
+                }
+            }
+            .frame(width: 88, height: 88)
+            .accessibilityHidden(true)
+            Text(point.map { String(format: "X %+.2f  Y %+.2f", $0.x, $0.y) } ?? "X —  Y —")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(P.text2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func trigger(_ title: String, value: Double?) -> some View {
+        HStack(spacing: 9) {
+            Text(title).frame(width: 21, alignment: .leading)
+            ProgressView(value: value ?? 0)
+                .tint(P.accent)
+                .accessibilityLabel(title)
+            Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
+                .frame(width: 37, alignment: .trailing)
+        }
+        .font(.system(size: 11, weight: .medium, design: .monospaced))
+        .foregroundStyle(P.text2)
+    }
+
+    private var historyPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                sectionTitle("Test recent")
+                Spacer()
+                Button(L10n.shared.t("Test clear")) { input.clear() }
+                    .buttonStyle(.borderless)
+                    .disabled(input.presses.isEmpty)
+                    .font(.system(size: 11))
+            }
+            if input.presses.isEmpty {
+                Text(L10n.shared.t("Test no presses"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(P.text3)
+                    .frame(maxWidth: .infinity, minHeight: 90)
+            } else {
+                ForEach(input.presses.prefix(6)) { press in
+                    HStack {
+                        Text(press.controls.map(GamepadSample.label).joined(separator: " + "))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(P.text)
+                        Spacer()
+                        Text("\(press.id)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(P.text3)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(P.card, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func sectionTitle(_ key: String) -> some View {
+        Text(L10n.shared.t(key))
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(P.text)
+    }
+}
+
+private struct TestPadFace: View {
+    let sample: GamepadSample?
+    let realistic: Bool
+    @State private var angle: PhotoPadArt.Angle = .front
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if realistic && PhotoPadArt.availableAngles.count > 1 {
+                Picker("查看角度", selection: $angle) {
+                    ForEach(PhotoPadArt.availableAngles) { angle in Text(angle.title).tag(angle) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: PhotoPadArt.availableAngles.contains(.oblique) ? 280 : 210)
+                .padding(.top, 8)
+            }
+            if realistic && angle != .front && PhotoPadArt.availableAngles.contains(angle) {
+                PhotoPadAngle(angle: angle, active: sample?.pressed ?? [], sample: sample)
+                    .padding(10)
+            } else {
+                front
+            }
+        }
+        .background(
+            RadialGradient(colors: [Color(hex: 0x263651), Color(hex: 0x151820)],
+                           center: .center, startRadius: 10, endRadius: 390),
+            in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var front: some View {
+        GeometryReader { geo in
+            let scale = max(0, min((geo.size.width - 24) / PadArt.imageW, (geo.size.height - 18) / PadArt.imageH))
+            let w = PadArt.imageW * scale
+            let h = PadArt.imageH * scale
+            ZStack {
+                PadFaceImage(realistic: realistic)
+
+                if let sample {
+                    if realistic, let photo = PhotoPadArt.scene(.front) {
+                        ForEach(photo.parts.filter { sample.pressed.contains($0.id) }) { part in
+                            let rect = photo.bounds(for: part, in: CGSize(width: w, height: h))
+                            PhotoPadArt.highlight(part.id, on: .front, color: P.accent)
+                                .frame(width: rect.width, height: rect.height)
+                                .position(x: rect.midX, y: rect.midY)
+                        }
+                    } else {
+                        ForEach(PadArt.spots.filter { sample.pressed.contains($0.id) }) { spot in
+                            spot.shape.fill(P.accent.opacity(0.56))
+                                .overlay(spot.shape.stroke(.white.opacity(0.66), lineWidth: 1))
+                                .frame(width: spot.bounds.width * scale, height: spot.bounds.height * scale)
+                                .position(x: spot.bounds.midX * scale, y: spot.bounds.midY * scale)
+                        }
+                    }
+                    stickDot(sample.left, id: 6, scale: scale)
+                    stickDot(sample.right, id: 9, scale: scale)
+                }
+            }
+            .frame(width: w, height: h)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func stickDot(_ point: CGPoint, id: UInt8, scale: CGFloat) -> some View {
+        let spots = realistic ? PhotoPadArt.frontSpots : PadArt.spots
+        let center = spots.first { $0.id == id }?.bounds ?? .zero
+        return Circle().fill(Color(hex: 0x68D8AE)).frame(width: 8, height: 8)
+            .position(x: (center.midX + point.x * 39) * scale,
+                      y: (center.midY - point.y * 39) * scale)
+    }
+}
