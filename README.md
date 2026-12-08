@@ -24,6 +24,7 @@ App 文件名和 Bundle ID 固定为 `GameSir Connect.app` 和
 `com.hung.gamesir.t4npro.supernova`。更新通过 `SwiftUI/Info.plist` 的版本号区分。
 使用 `bash SwiftUI/build.sh --install` 可安装到用户的「应用程序」文件夹。
 更新后如果旧窗口还开着，退出 App 再打开同一路径即可。
+应用图标使用 Windows 版 GameSir Connect 内嵌的原始图标，由构建脚本转为 macOS 图标。
 
 Git 仓库以这里的 `gamesir-mac` 为准，包含 SwiftUI 源码和构建所需素材。
 构建产物、第三方驱动安装包、虚拟环境及本机诊断文件由 `.gitignore` 排除。

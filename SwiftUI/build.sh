@@ -9,6 +9,7 @@ EXECUTABLE="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
 BUILD="$HERE/build"
 APP="${GAMESIR_APP_PATH:-$BUILD/$APP_NAME.app}"
 ICNS="$BUILD/AppIcon.icns"
+ICON_SOURCE="$HERE/Resources/AppIcon.png"
 
 # ── 工具链探测：Xcode-beta 的 swift-plugin-server 在受限环境会挂，必须实跑 typecheck 验证 ──
 typecheck_ok() {
@@ -45,15 +46,17 @@ echo "工具链  $SWIFTC"
 mkdir -p "$BUILD" "$(dirname "$APP")"
 
 # ── 图标 ──
-if [[ ! -f "$ICNS" || "tools/gen_icon.swift" -nt "$ICNS" ]]; then
-    echo "生成图标…"
-    "$SWIFTC" -O -disable-sandbox -target arm64-apple-macos13.0 -sdk "$SDK" \
-        tools/gen_icon.swift -o "$BUILD/gen_icon" 2>&1 | tail -5
-    "$BUILD/gen_icon" "$BUILD/icon-1024.png" >/dev/null
-
-    rm -rf "$BUILD/AppIcon.iconset"
+if [[ ! -f "$ICNS" || "$ICON_SOURCE" -nt "$ICNS" || "$HERE/build.sh" -nt "$ICNS" ]]; then
+    echo "转换应用图标…"
     mkdir -p "$BUILD/AppIcon.iconset"
-    emit() { sips -z "$1" "$1" "$BUILD/icon-1024.png" --out "$BUILD/AppIcon.iconset/$2" >/dev/null; }
+    emit() {
+        local size="$1" name="$2"
+        if [[ "$size" == 256 ]]; then
+            cp "$ICON_SOURCE" "$BUILD/AppIcon.iconset/$name"
+        else
+            sips -z "$size" "$size" "$ICON_SOURCE" --out "$BUILD/AppIcon.iconset/$name" >/dev/null
+        fi
+    }
     emit 16   icon_16x16.png
     emit 32   icon_16x16@2x.png
     emit 32   icon_32x32.png
