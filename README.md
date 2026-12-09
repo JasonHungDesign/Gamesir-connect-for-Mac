@@ -10,7 +10,7 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 当前版本为 **v1.0.1**，适用于 Apple 芯片 Mac。
 
-[下载 v1.0.1 DMG](releases/GameSir%20Connect%20v1.0.1%20macOS%20arm64.dmg) · [查看 v1.0.1 更新说明与升级步骤](releases/v1.0.1.md)
+[下载最新版与查看更新说明](https://github.com/JasonHungDesign/gamesir-mac/releases/latest) · [查看历史版本](https://github.com/JasonHungDesign/gamesir-mac/releases) · [仓库内的 v1.0.1 更新说明](releases/v1.0.1.md)
 
 ## 手柄支持列表
 
