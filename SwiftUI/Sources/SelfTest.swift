@@ -95,6 +95,19 @@ enum SelfTest {
             callbackReportID: 0x04, bytes: shortAckWithID,
             expectedReportID: 0x04, object: 0x08, operation: 0x03)
         print("短 ACK    buffer含/不含report ID均识别：\(normalizedA == shortAckWithoutID && normalizedB == shortAckWithoutID)")
+        var liveFrame: [UInt8] = [0x1A, 0x0A, 0x03] + Array(repeating: 0, count: 23)
+        for (left, right): (UInt8, UInt8) in [(0, 255), (64, 128), (255, 0)] {
+            liveFrame[7] = left
+            liveFrame[8] = right
+            for report in [liveFrame, [0x06] + liveFrame] {
+                let sample = GamepadSample.sapJoy(reportID: 0x06, bytes: report)
+                guard sample?.lt == Double(left) / 255, sample?.rt == Double(right) / 255 else {
+                    print("扳机自检失败：LT=\(left)，RT=\(right)")
+                    exit(1)
+                }
+            }
+        }
+        print("扳机自检：左右独立，零点、中间值和满行程读数通过")
         print("超长命令  拒绝截断：\(SAPJoyReportCodec.outputReport(reportID: 7, command: Array(repeating: 0, count: 64), reportLength: 64) == nil)")
     }
 }

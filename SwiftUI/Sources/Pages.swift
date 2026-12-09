@@ -378,13 +378,7 @@ struct ButtonsPage: View {
     }
 
     private var anglePicker: some View {
-        Picker("手柄视角", selection: $angle) {
-            Text("正面").tag(PhotoPadArt.Angle.front)
-            Text("背面").tag(PhotoPadArt.Angle.rear)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 150)
+        SuperNovaAnglePicker(selection: $angle)
         .onChange(of: angle) { value in
             var keys = visibleKeys(on: value)
             if value == .front { keys.formUnion(visibleKeys(on: .oblique)) }

@@ -92,7 +92,11 @@ printf 'APPL????' > "$BUILT_APP/Contents/PkgInfo"
     -framework SwiftUI -framework AppKit -framework IOKit -framework CoreGraphics \
     Sources/*.swift -o "$BUILT_APP/Contents/MacOS/$EXECUTABLE"
 
-codesign --force --sign - "$BUILT_APP"
+if [[ -n "${GAMESIR_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --sign "$GAMESIR_SIGN_IDENTITY" --options runtime --timestamp "$BUILT_APP"
+else
+    codesign --force --sign - "$BUILT_APP"
+fi
 codesign --verify --strict "$BUILT_APP"
 if [[ -e "$APP" ]]; then mv "$APP" "$STAGING/previous.app"; fi
 if ! mv "$BUILT_APP" "$APP"; then

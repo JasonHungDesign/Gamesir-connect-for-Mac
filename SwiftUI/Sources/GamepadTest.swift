@@ -176,7 +176,6 @@ private final class GamepadTestMonitor: ObservableObject {
 
 struct GamepadTestPage: View {
     var workspaceStyle = false
-    @State private var angle: PhotoPadArt.Angle = .oblique
     private let testBlue = Color(hex: 0x96B6E2)
     @EnvironmentObject private var model: AppModel
     @StateObject private var input = GamepadTestMonitor()
@@ -229,52 +228,46 @@ struct GamepadTestPage: View {
 
     private var superNovaTest: some View {
         SuperNovaWorkspace {
-            SuperNovaStage { width, height in
-                SuperNovaPhoto(angle: angle,
+            SuperNovaStage(hasLiveInput: input.sample != nil, centerOffset: -68) { width, height in
+                SuperNovaPhoto(angle: .oblique,
                                active: input.sample?.pressed ?? [],
                                sample: input.sample)
                     .frame(width: width * 0.87, height: height * 0.87)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .leading) {
-                        VStack(spacing: 8) {
-                            stick("Test left stick", point: input.sample?.left)
-                            stick("Test right stick", point: input.sample?.right)
-                        }
-                        .padding(13)
-                        .frame(width: 138)
-                        .modifier(TestReadout())
-                        .padding(.leading, 28)
-                    }
-                    .overlay(alignment: .trailing) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            sectionTitle("Test triggers")
-                            trigger("LT", value: input.sample?.lt)
-                            trigger("RT", value: input.sample?.rt)
-                            Divider()
-                            historyPanel
-                        }
-                        .padding(12)
-                        .frame(width: 182)
-                        .modifier(TestReadout())
-                        .padding(.trailing, 28)
-                    }
+            }
+            .overlay(alignment: .leading) {
+                VStack(spacing: 8) {
+                    stick("Test left stick", point: input.sample?.left)
+                    stick("Test right stick", point: input.sample?.right)
+                }
+                .padding(13)
+                .frame(width: 138)
+                .modifier(TestReadout())
+                .padding(.leading, 28)
+                .offset(y: -24)
+            }
+            .overlay(alignment: .trailing) {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionTitle("Test triggers")
+                    trigger("LT", value: input.sample?.lt)
+                    trigger("RT", value: input.sample?.rt)
+                    Divider()
+                    historyPanel
+                }
+                .padding(12)
+                .frame(width: 182)
+                .modifier(TestReadout())
+                .padding(.trailing, 28)
+                .offset(y: -24)
             }
             .overlay(alignment: .top) {
                 HStack(spacing: 8) {
-                    Text(statusDetail ?? input.deviceName ?? "等待手柄连接")
-                        .font(.caption).foregroundStyle(P.text2)
                     if input.status != .live {
+                        Text(statusDetail ?? input.deviceName ?? "等待手柄连接")
+                            .font(.caption).foregroundStyle(P.text2)
                         Button("重新检测") { retry() }.buttonStyle(.borderless)
                     }
                 }
-                .padding(.top, 16)
-            }
-            .overlay(alignment: .bottom) {
-                Picker("查看角度", selection: $angle) {
-                    Text("正面").tag(PhotoPadArt.Angle.oblique)
-                    Text("背面").tag(PhotoPadArt.Angle.rear)
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                .offset(y: -8)
             }
         } controls: {
             buttonPanel
@@ -390,9 +383,13 @@ struct GamepadTestPage: View {
     private func trigger(_ title: String, value: Double?) -> some View {
         HStack(spacing: 9) {
             Text(title).frame(width: 21, alignment: .leading)
-            ProgressView(value: value ?? 0)
-                .tint(workspaceStyle ? testBlue : P.accent)
-                .accessibilityLabel(title)
+            if workspaceStyle {
+                TriggerTravelBar(value: value)
+            } else {
+                ProgressView(value: value ?? 0)
+                    .tint(P.accent)
+                    .accessibilityLabel(title)
+            }
             Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
                 .frame(width: 37, alignment: .trailing)
         }

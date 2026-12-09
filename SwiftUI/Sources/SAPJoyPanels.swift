@@ -350,13 +350,13 @@ struct SAPJoySettingsPage: View {
     }
 
     private var travelCard: some View {
-        let travel = (side == 0 ? sample?.lt : sample?.rt) ?? 0
+        let travel = side == 0 ? sample?.lt : sample?.rt
         return VStack(alignment: .leading, spacing: 7) {
             Text(side == 0 ? "实时行程 · LT" : "实时行程 · RT")
                 .font(.caption).foregroundStyle(P.text2)
-            Text(travel.formatted(.percent.precision(.fractionLength(0))))
+            Text(travel?.formatted(.percent.precision(.fractionLength(0))) ?? "—")
                 .font(.title2.weight(.semibold).monospacedDigit())
-            ProgressView(value: travel).progressViewStyle(.linear)
+            TriggerTravelBar(value: travel)
         }
         .frame(width: 114, alignment: .leading)
         .padding(12)
@@ -365,34 +365,57 @@ struct SAPJoySettingsPage: View {
     }
 
     private var workspaceControls: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("\(page.title)设置").font(.system(size: 14, weight: .semibold))
-                if let message = model.sapJoyPanelMessage, !blocks.isEmpty {
-                    Text(message).font(.caption2).foregroundStyle(P.text2)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("\(page.title)设置").font(.system(size: 14, weight: .semibold))
+                    Text(panelSubtitle).font(.caption).foregroundStyle(P.text2)
+                }
+                .frame(width: 92, alignment: .leading)
+                if page == .lights {
+                    quickControls.frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(model.sapJoyConfigBusy || blocks.isEmpty)
+                } else {
+                    quickControls.frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(model.sapJoyConfigBusy || blocks.isEmpty)
+                    panelActions
                 }
             }
-            .frame(width: 114, alignment: .leading)
-            if blocks.isEmpty {
-                Text(model.offlineStatus).font(.caption).foregroundStyle(P.text2)
-                Spacer()
-            } else {
-                quickControls.frame(maxWidth: .infinity, alignment: .leading)
-                    .disabled(model.sapJoyConfigBusy)
+            if page == .lights {
+                HStack(alignment: .bottom, spacing: 14) {
+                    lightAdjustments.frame(maxWidth: .infinity, alignment: .leading)
+                        .disabled(model.sapJoyConfigBusy || blocks.isEmpty)
+                    panelActions
+                }
             }
-            VStack(alignment: .trailing, spacing: 7) {
-                if !blocks.isEmpty {
-                    Button(page == .sticks ? "高级设置" : "更多设置") {
-                        advancedStick = page == .sticks && model.sapJoyPanelDrafts[.stickOutput(side)] != nil
-                        showDetails.toggle()
-                    }
-                    .font(.caption)
-                    .popover(isPresented: $showDetails, arrowEdge: .bottom) { detailedControls }
-                }
-                SuperNovaApply(enabled: !model.sapJoyConfigBusy
-                               && model.hasSAPJoyPanelEdits(blocks, sharedOption: sharedOption)) {
-                    Task { await model.saveSAPJoyPanels(blocks, sharedOption: sharedOption) }
-                }
+        }
+        .help(model.sapJoyPanelMessage ?? (blocks.isEmpty ? model.offlineStatus : ""))
+    }
+
+    private var panelSubtitle: String {
+        switch page {
+        case .sticks: return side == 0 ? "左摇杆" : "右摇杆"
+        case .motion: return "陀螺仪"
+        case .triggers: return "模拟行程"
+        case .vibrations: return "握把马达"
+        case .lights: return "两侧灯条"
+        default: return ""
+        }
+    }
+
+    private var panelActions: some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            Button(page == .sticks ? "高级设置" : "更多设置") {
+                advancedStick = page == .sticks && model.sapJoyPanelDrafts[.stickOutput(side)] != nil
+                showDetails.toggle()
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .disabled(blocks.isEmpty)
+            .popover(isPresented: $showDetails, arrowEdge: .top) { detailedControls }
+            SuperNovaApply(enabled: !model.sapJoyConfigBusy
+                           && model.hasSAPJoyPanelEdits(blocks, sharedOption: sharedOption)) {
+                Task { await model.saveSAPJoyPanels(blocks, sharedOption: sharedOption) }
             }
         }
     }
@@ -417,91 +440,196 @@ struct SAPJoySettingsPage: View {
     private var quickControls: some View {
         switch page {
         case .sticks:
-            HStack(spacing: 18) {
-                sidePicker(left: "左摇杆", right: "右摇杆").frame(width: 135)
-                if let bytes = model.sapJoyPanelDrafts[.stickCurve(side)],
-                   let p = SAPJoyPanelBlock.stickCurve(side).pointsOffset {
-                    slider("内死区", .stickCurve(side), p, value: bytes[p],
+            let block = SAPJoyPanelBlock.stickCurve(side)
+            HStack(spacing: 14) {
+                panelField("选择摇杆") {
+                    sidePicker(left: "左", right: "右")
+                }
+                .frame(width: 88)
+                if let bytes = model.sapJoyPanelDrafts[block], let p = block.pointsOffset {
+                    slider("内死区", block, p, value: bytes[p],
                            range: 0...max(0, Int(bytes[p + 8]) - 1), unit: "%")
-                } else { waiting }
+                } else {
+                    unavailableField("内死区")
+                }
             }
         case .triggers:
-            HStack(alignment: .top, spacing: 16) {
-                sidePicker(left: "LT", right: "RT").frame(width: 100)
-                if let bytes = model.sapJoyPanelDrafts[.trigger(side)],
-                   let p = SAPJoyPanelBlock.trigger(side).pointsOffset {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            choice(.init(1, "快速扳机", ["关闭", "自适应", "固定"]),
-                                   .trigger(side), value: bytes[1])
-                            choice(.init(p + 10, "曲线", ["线性", "凹凸", "S 曲线", "自定义"]),
-                                   .trigger(side), value: bytes[p + 10])
-                        }
-                        HStack(spacing: 15) {
-                            slider("起始死区", .trigger(side), p, value: bytes[p],
-                                   range: 0...max(0, Int(bytes[p + 8]) - 1), unit: "%")
-                            slider("起始反死区", .trigger(side), p + 1, value: bytes[p + 1],
-                                   range: 0...Int(bytes[p + 9]), unit: "%")
-                        }
-                    }
-                } else { waiting }
-            }
+            triggerSettings
         case .motion:
-            if let bytes = model.sapJoyPanelDrafts[.motionOutput] {
-                let fields = SAPJoyPanelBlock.motionOutput.fields(for: bytes)
-                VStack(spacing: 8) {
-                    motionChoices(Array(fields.prefix(3)), bytes: bytes)
-                    motionChoices(Array(fields.dropFirst(3).prefix(2)), bytes: bytes)
-                }
-            } else { waiting }
+            motionSettings
         case .vibrations:
-            if let bytes = model.sapJoyPanelDrafts[.vibration] {
-                HStack(spacing: 14) {
-                    slider("左握把强度", .vibration, 0, value: bytes[0], step: 25, unit: "%")
-                    slider("右握把强度", .vibration, 1, value: bytes[1], step: 25, unit: "%")
-                    Button("测试震动") { Task { await model.previewSAPJoyVibration(left: true, right: true) } }
-                }
-            } else { waiting }
+            HStack(spacing: 12) {
+                motorLevel("左握把强度", offset: 0)
+                motorLevel("右握把强度", offset: 1)
+                Button("测试震动") { Task { await model.previewSAPJoyVibration(left: true, right: true) } }
+                    .buttonStyle(.bordered)
+                    .disabled(model.sapJoyPanelDrafts[.vibration] == nil)
+            }
         case .lights:
-            if let bytes = model.sapJoyPanelDrafts[.light] {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("灯效", selection: Binding(
-                        get: { Int(model.sapJoyPanelDrafts[.light]?[2] ?? bytes[2]) },
-                        set: { model.editSAPJoyPanel(.light, offset: 2, value: $0) }
-                    )) {
-                        ForEach(SuperNovaLightEffect.allCases, id: \.rawValue) { effect in
-                            Text(SuperNovaLightEffect.titles[Int(effect.rawValue)]).tag(Int(effect.rawValue))
-                        }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                    if let effect = SuperNovaLightEffect(rawValue: bytes[2]), effect != .off {
-                        if effect.hasColor, let color = model.sapJoyPanelDrafts[stripColor] { hueSlider(color[1]) }
-                        HStack(spacing: 18) {
-                            if effect.hasColor, let color = model.sapJoyPanelDrafts[stripColor] {
-                                slider("饱和度", stripColor, 2, value: color[2], range: 1...100, unit: "%")
-                            }
-                            slider("亮度", .light, 0, value: bytes[0], range: 1...100, unit: "%")
-                            if effect.hasSpeed {
-                                slider("速度", .light, 1, value: bytes[1], range: 1...100, unit: "%")
-                            }
-                        }
-                        .frame(maxWidth: 455, alignment: .leading)
-                    }
+            let effect = model.sapJoyPanelDrafts[.light]?[2]
+            Picker("灯效", selection: Binding(
+                get: { effect.map(Int.init) ?? -1 },
+                set: { model.editSAPJoyPanel(.light, offset: 2, value: $0) }
+            )) {
+                ForEach(SuperNovaLightEffect.allCases, id: \.rawValue) { item in
+                    Text(SuperNovaLightEffect.titles[Int(item.rawValue)]).tag(Int(item.rawValue))
                 }
-            } else { waiting }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .disabled(effect == nil)
         default: EmptyView()
         }
     }
 
-    private func motionChoices(_ fields: [SAPJoyPanelBlock.Field], bytes: [UInt8]) -> some View {
-        HStack(spacing: 10) {
-            ForEach(fields) { field in
-                VStack(alignment: .leading, spacing: 3) {
-                    GroupLabel(text: field.name)
-                    editor(field, .motionOutput, value: bytes[field.id]).labelsHidden()
+    private var triggerSettings: some View {
+        let block = SAPJoyPanelBlock.trigger(side)
+        let p = block.pointsOffset ?? 4
+        let bytes = model.sapJoyPanelDrafts[block]
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 9) {
+                panelField("选择扳机") { sidePicker(left: "LT", right: "RT") }.frame(width: 68)
+                panelChoice("快速扳机", .init(1, "快速扳机", ["关闭", "自适应", "固定"]), block, bytes: bytes)
+                panelChoice("曲线预设", .init(p + 10, "曲线预设", ["线性", "凹凸", "S 曲线", "自定义"]),
+                            block, bytes: bytes)
+                panelChoice("行程自动校准", .init(4, "行程自动校准", ["开启", "关闭"]),
+                            .dpad, bytes: model.sapJoyPanelDrafts[.dpad])
+            }
+            HStack(spacing: 12) {
+                if let bytes {
+                    slider("死区", block, p, value: bytes[p],
+                           range: 0...max(0, Int(bytes[p + 8]) - 1), unit: "%")
+                    slider("反死区", block, p + 1, value: bytes[p + 1],
+                           range: 0...Int(bytes[p + 9]), unit: "%")
+                    slider("曲率", block, p + 11, value: bytes[p + 11])
+                        .disabled(![1, 2].contains(bytes[p + 10]))
+                } else {
+                    unavailableField("死区")
+                    unavailableField("反死区")
+                    unavailableField("曲率")
                 }
             }
-            Spacer(minLength: 0)
+        }
+    }
+
+    private var motionSettings: some View {
+        let bytes = model.sapJoyPanelDrafts[.motionOutput]
+        let choices = bytes.map { SAPJoyPanelBlock.motionOutput.fields(for: $0) } ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                motionChoice("体感模式", offset: 3, choices: choices, bytes: bytes)
+                motionChoice("横轴输出", offset: 4, choices: choices, bytes: bytes)
+                motionChoice("激活方式", offset: 6, choices: choices, bytes: bytes)
+                motionChoice("输出", offset: 2, choices: choices, bytes: bytes)
+                motionChoice("激活按键", offset: 5, choices: choices, bytes: bytes)
+            }
+            HStack(spacing: 12) {
+                if let curve = model.sapJoyPanelDrafts[.motionCurve], let p = SAPJoyPanelBlock.motionCurve.pointsOffset {
+                    if let bytes, bytes[2] == 3 {
+                        slider("重叠区域", .motionOutput, 0, value: bytes[0])
+                    }
+                    slider("死区", .motionCurve, p, value: curve[p],
+                           range: 0...max(0, Int(curve[p + 8]) - 1), unit: "%")
+                    if let bytes, bytes[2] == 4 {
+                        slider("鼠标灵敏度", .motionOutput, 7, value: bytes[7])
+                    } else {
+                        slider("X/Y 轴比例", .motionCurve, 6, value: curve[6])
+                    }
+                } else {
+                    unavailableField("死区")
+                    unavailableField("X/Y 轴比例")
+                }
+            }
+        }
+    }
+
+    private func motionChoice(_ title: String, offset: Int, choices: [SAPJoyPanelBlock.Field],
+                              bytes: [UInt8]?) -> some View {
+        panelChoice(title, choices.first { $0.id == offset }, .motionOutput, bytes: bytes)
+    }
+
+    private func panelChoice(_ title: String, _ field: SAPJoyPanelBlock.Field?, _ block: SAPJoyPanelBlock,
+                             bytes: [UInt8]?) -> some View {
+        panelField(title) {
+            if let field, let bytes, bytes.indices.contains(field.id) {
+                choice(field, block, value: bytes[field.id]).labelsHidden()
+            } else {
+                missingValue
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func panelField<Control: View>(_ title: String, @ViewBuilder content: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 10)).foregroundStyle(P.text2).lineLimit(1)
+            content()
+        }
+    }
+
+    private var missingValue: some View {
+        Text("—").font(.caption).foregroundStyle(P.text3)
+            .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
+    }
+
+    private func unavailableField(_ title: String) -> some View {
+        panelField(title) { missingValue }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func motorLevel(_ title: String, offset: Int) -> some View {
+        let value = model.sapJoyPanelDrafts[.vibration]?[offset]
+        let level = value.map { Int((Double($0) / 25).rounded()) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 2)
+                Text(level.map { "\($0) / 4" } ?? "—").monospacedDigit()
+            }
+            .font(.system(size: 10)).foregroundStyle(P.text2)
+            HStack(spacing: 3) {
+                ForEach(0...4, id: \.self) { step in
+                    Button {
+                        model.editSAPJoyPanel(.vibration, offset: offset, value: step * 25)
+                    } label: {
+                        Capsule().fill(level.map { step <= $0 } == true ? Color(hex: 0x96B6E2) : Color(hex: 0x34475D))
+                            .frame(height: 4)
+                            .frame(height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(value == nil)
+                    .accessibilityLabel("\(title) \(step) / 4")
+                    .accessibilityAddTraits(level == step ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var lightAdjustments: some View {
+        if let bytes = model.sapJoyPanelDrafts[.light], let effect = SuperNovaLightEffect(rawValue: bytes[2]) {
+            if effect != .off {
+                VStack(alignment: .leading, spacing: 6) {
+                    if effect.hasColor, let color = model.sapJoyPanelDrafts[stripColor] { hueSlider(color[1]) }
+                    HStack(spacing: 12) {
+                        if effect.hasColor, let color = model.sapJoyPanelDrafts[stripColor] {
+                            slider("饱和度", stripColor, 2, value: color[2], range: 1...100, unit: "%")
+                        }
+                        slider("亮度", .light, 0, value: bytes[0], range: 1...100, unit: "%")
+                        if effect.hasSpeed {
+                            slider("速度", .light, 1, value: bytes[1], range: 1...100, unit: "%")
+                        }
+                    }
+                    .frame(maxWidth: 390, alignment: .leading)
+                }
+            }
+        } else {
+            HStack(spacing: 12) {
+                unavailableField("色相")
+                unavailableField("饱和度")
+                unavailableField("亮度")
+                unavailableField("速度")
+            }
         }
     }
 
@@ -649,12 +777,25 @@ struct SAPJoySettingsPage: View {
         let limits = Double(min(range.lowerBound, Int(value)))...Double(max(range.upperBound, Int(value)))
         return VStack(alignment: .leading, spacing: 3) {
             HStack {
-                GroupLabel(text: title)
-                Text("\(value)\(unit)").monospacedDigit().font(.caption).foregroundStyle(P.text2)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(value)\(unit)").monospacedDigit()
             }
-            Slider(value: valueBinding(block, offset, fallback: value), in: limits, step: step)
-                .accessibilityLabel(title)
-                .tint(P.accent)
+            .font(.system(size: 10))
+            .foregroundStyle(P.text2)
+            let binding = valueBinding(block, offset, fallback: value)
+            DSlider(value: binding, range: limits, step: step, workspaceStyle: true)
+                .focusable(limits.lowerBound < limits.upperBound)
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .left, .down: binding.wrappedValue = max(limits.lowerBound, binding.wrappedValue - step)
+                    case .right, .up: binding.wrappedValue = min(limits.upperBound, binding.wrappedValue + step)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityRepresentation {
+                    Slider(value: binding, in: limits, step: step) { Text(title) }
+                }
         }
     }
 

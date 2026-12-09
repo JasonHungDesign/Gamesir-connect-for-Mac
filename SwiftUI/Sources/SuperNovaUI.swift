@@ -12,6 +12,9 @@ struct SuperNovaHeader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragPosition: CGFloat?
     @FocusState private var testButtonFocused: Bool
+    @FocusState private var focusedBumper: String?
+    @State private var showResetConfirmation = false
+    @State private var showResetInstructions = false
 
     private let tabWidth: CGFloat = 94
     private let tabSpacing: CGFloat = 2
@@ -35,13 +38,21 @@ struct SuperNovaHeader: View {
                 }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Image("GameSirLogo")
                     .resizable().scaledToFit()
                     .frame(width: 126, height: 27)
                     .accessibilityLabel("GameSir Connect")
                 Spacer()
-                testButton.padding(.leading, 14)
+                if !testing {
+                    Button("还原设置") { showResetConfirmation = true }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.05), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
+                }
+                testButton
                 Menu {
                     Button("总览") { navigate(.dashboard) }
                     Button("重新扫描") { model.scheduleScan(after: 0) }
@@ -62,13 +73,37 @@ struct SuperNovaHeader: View {
         }
         .frame(height: 66)
         .padding(.bottom, 85)
+        .alert("是否要还原初始设置？", isPresented: $showResetConfirmation) {
+            Button("取消", role: .cancel) {}
+            Button("查看还原步骤") { showResetInstructions = true }
+        } message: {
+            Text("还原会清除手柄已保存的自定义功能设置。")
+        }
+        .sheet(isPresented: $showResetInstructions) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("还原手柄设置").font(.headline)
+                Text("同时按住手柄的 Home 键和菜单（+）键，直到 Logo 指示灯闪烁。完成后点击「重新读取」同步手柄设置。")
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("关闭", role: .cancel) { showResetInstructions = false }
+                    Button("重新读取") {
+                        showResetInstructions = false
+                        model.scheduleScan(after: 0)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(22)
+            .frame(width: 380)
+        }
     }
 
     @ViewBuilder
     private var testButton: some View {
         let button = Button(action: toggleTest) {
             Text(testing ? "返回设置" : "按键测试")
-                .padding(.horizontal, 22)
+                .padding(.horizontal, testing ? 22 : 13)
                 .padding(.vertical, 8)
                 .background(.white.opacity(0.05), in: Capsule())
                 .overlay {
@@ -172,17 +207,34 @@ struct SuperNovaHeader: View {
         }
     }
 
+    @ViewBuilder
     private func bumper(_ label: String, offset: Int) -> some View {
-        Button {
+        let outline = RoundedRectangle(cornerRadius: 9)
+        let button = Button {
             guard let index = Page.tabs.firstIndex(of: page) else { return }
             navigate(Page.tabs[(index + offset + Page.tabs.count) % Page.tabs.count])
         } label: {
-            Text(label).font(.system(size: 11, weight: .semibold)).frame(width: 42, height: 28)
-                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.13)))
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 42, height: 28)
+                .background(.white.opacity(0.05), in: outline)
+                .overlay(outline.strokeBorder(.white.opacity(0.13))
+                    .overlay(alignment: .bottom) {
+                        if focusedBumper == label {
+                            Capsule().fill(.white.opacity(0.65)).frame(width: 10, height: 1).padding(.bottom, 4)
+                        }
+                    })
+                .contentShape(outline)
         }
         .buttonStyle(.plain)
+        .focused($focusedBumper, equals: label)
         .accessibilityLabel(offset < 0 ? "上一页" : "下一页")
+
+        if #available(macOS 14.0, *) {
+            button.focusEffectDisabled()
+        } else {
+            button
+        }
     }
 }
 
@@ -194,7 +246,7 @@ struct SuperNovaConnectionStatus: View {
             Text("Super Nova")
                 .opacity(model.connected ? 1 : 0)
                 .accessibilityHidden(!model.connected)
-            connection.frame(width: 76, alignment: .trailing)
+            connection.frame(minWidth: 86, alignment: .trailing)
         }
         .font(.system(size: 12))
         .foregroundStyle(P.text2)
@@ -233,7 +285,47 @@ struct SuperNovaWorkspace<Stage: View, Controls: View>: View {
     }
 }
 
+struct SuperNovaAnglePicker: View {
+    @Binding var selection: PhotoPadArt.Angle
+
+    var body: some View {
+        HStack(spacing: 2) {
+            option(.front)
+            option(.rear)
+        }
+        .padding(3)
+        .background(Color(hex: 0x111C2C).opacity(0.9), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(hex: 0x2C3C50)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("手柄视角")
+    }
+
+    private func option(_ angle: PhotoPadArt.Angle) -> some View {
+        let selected = angle == selection
+        return Button {
+            selection = angle
+        } label: {
+            Text(angle.title)
+                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.white : P.text2)
+                .frame(width: 66, height: 25)
+                .background {
+                    if selected {
+                        Capsule().fill(Color(hex: 0x26384D))
+                            .overlay(Capsule().strokeBorder(Color(hex: 0x465D78)))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct SuperNovaStage<Artwork: View>: View {
+    @EnvironmentObject private var model: AppModel
+    var hasLiveInput = false
+    var centerOffset: CGFloat = -24
     @ViewBuilder let artwork: (CGFloat, CGFloat) -> Artwork
 
     var body: some View {
@@ -248,10 +340,68 @@ struct SuperNovaStage<Artwork: View>: View {
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                artwork(width, height)
+                if model.connected || hasLiveInput {
+                    artwork(width, height)
+                } else {
+                    SuperNovaConnectionGuide()
+                        .frame(width: width, height: height)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .offset(y: -24)
+            .offset(y: centerOffset)
+        }
+    }
+}
+
+private struct SuperNovaConnectionGuide: View {
+    var body: some View {
+        let edge = Color(hex: 0x78B5F7)
+        ZStack {
+            SuperNovaOutline()
+                .stroke(edge.opacity(0.34), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
+                .blur(radius: 11)
+                .accessibilityHidden(true)
+            Text("""
+                 现版本需要 USB 有线连接
+                 按住手柄上的「−」和「+」按键切换到 24 灯亮模式
+                 并且需要给 GameSir Connect 输入监控权限
+                 """)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color(hex: 0xE5EFFF))
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.75)
+                .lineSpacing(6)
+                .frame(maxWidth: 395)
+                .padding(.horizontal, 8)
+                .offset(y: -22)
+        }
+    }
+}
+
+private struct SuperNovaOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+        }
+
+        return Path { path in
+            path.move(to: p(0.32, 0.047))
+            path.addQuadCurve(to: p(0.68, 0.047), control: p(0.50, 0.038))
+            path.addCurve(to: p(0.825, 0.084), control1: p(0.678, -0.004), control2: p(0.827, 0.013))
+            path.addCurve(to: p(0.947, 0.395), control1: p(0.901, 0.154), control2: p(0.926, 0.268))
+            path.addCurve(to: p(0.977, 0.895), control1: p(0.977, 0.55), control2: p(1.023, 0.777))
+            path.addCurve(to: p(0.857, 0.977), control1: p(0.953, 0.964), control2: p(0.905, 0.999))
+            path.addCurve(to: p(0.728, 0.746), control1: p(0.814, 0.95), control2: p(0.766, 0.811))
+            path.addQuadCurve(to: p(0.665, 0.698), control: p(0.704, 0.698))
+            path.addLine(to: p(0.335, 0.698))
+            path.addQuadCurve(to: p(0.272, 0.746), control: p(0.296, 0.698))
+            path.addCurve(to: p(0.143, 0.977), control1: p(0.234, 0.811), control2: p(0.186, 0.95))
+            path.addCurve(to: p(0.023, 0.895), control1: p(0.095, 0.999), control2: p(0.047, 0.964))
+            path.addCurve(to: p(0.053, 0.395), control1: p(-0.023, 0.777), control2: p(0.023, 0.55))
+            path.addCurve(to: p(0.175, 0.084), control1: p(0.074, 0.268), control2: p(0.099, 0.154))
+            path.addCurve(to: p(0.32, 0.047), control1: p(0.173, 0.013), control2: p(0.322, -0.004))
+            path.closeSubpath()
         }
     }
 }

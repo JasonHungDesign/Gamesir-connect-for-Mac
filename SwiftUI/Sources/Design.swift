@@ -192,29 +192,34 @@ struct DSlider: View {
     var enabled = true
     var onEdit: ((Double) -> Void)? = nil
 
+    var workspaceStyle = false
+    @Environment(\.isEnabled) private var isEnabled
     @State private var dragging = false
 
-    private let knob: CGFloat = 13
+    private var knob: CGFloat { workspaceStyle ? 10 : 13 }
+    private var trackColor: Color { workspaceStyle ? Color(hex: 0x3B5069) : P.track }
+    private var progressColor: Color { workspaceStyle ? Color(hex: 0x96B6E2) : P.accent }
+    private var thumbColor: Color { workspaceStyle ? Color(hex: 0xE1EDFF) : P.accent }
 
     var body: some View {
         GeometryReader { geo in
             let usable = max(1, geo.size.width - knob)
             let span = range.upperBound - range.lowerBound
-            let frac = span <= 0 ? 0 : (value - range.lowerBound) / span
+            let frac = span <= 0 ? 0 : min(1, max(0, (value - range.lowerBound) / span))
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(P.track)
+                    .fill(trackColor)
                     .frame(height: 4)
                 Capsule()
-                    .fill(LinearGradient(colors: [P.accent.opacity(0.85), P.accent],
+                    .fill(LinearGradient(colors: [progressColor.opacity(0.85), progressColor],
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(width: knob / 2 + usable * CGFloat(frac), height: 4)
                 Circle()
-                    .fill(P.accent)
-                    .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 1))
+                    .fill(thumbColor)
+                    .overlay(Circle().stroke(Color.white.opacity(workspaceStyle ? 0 : 0.55), lineWidth: 1))
                     .frame(width: knob, height: knob)
-                    .shadow(color: P.accentDeep.opacity(0.6), radius: dragging ? 6 : 3)
+                    .shadow(color: P.accentDeep.opacity(workspaceStyle ? 0 : 0.6), radius: dragging ? 6 : 3)
                     .offset(x: usable * CGFloat(frac))
             }
             .frame(maxHeight: .infinity)
@@ -222,7 +227,7 @@ struct DSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        guard enabled else { return }
+                        guard enabled, isEnabled else { return }
                         dragging = true
                         let x = min(max(0, v.location.x - knob / 2), usable)
                         var n = range.lowerBound + (x / usable) * span
@@ -234,7 +239,7 @@ struct DSlider: View {
             )
             .opacity(enabled ? 1 : 0.45)
         }
-        .frame(height: 22)
+        .frame(height: workspaceStyle ? 16 : 22)
     }
 }
 
@@ -483,5 +488,26 @@ struct GaugeArc: View {
                 .foregroundColor(P.text)
         }
         .frame(width: size, height: size)
+    }
+}
+
+struct TriggerTravelBar: View {
+    let value: Double?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let fraction = min(1, max(0, value ?? 0))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(hex: 0x34465D))
+                Capsule().fill(Color(hex: 0x96B6E2))
+                    .frame(width: geometry.size.width * fraction)
+            }
+        }
+        .frame(height: 4)
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        .accessibilityHidden(true)
     }
 }

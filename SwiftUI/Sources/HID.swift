@@ -183,8 +183,8 @@ final class SAPJoyInfoProbe {
     private var observedReports: [String] = []
     private var testInputHandler: ((GamepadSample) -> Void)?
 
-    // GameSir Connect uses mode 2 for mapped state, and mode 0 to stop the stream.
-    // These commands control live notification only and are never persisted.
+    // The mapped report (2) carries live analog travel on Super Nova.
+    // Off (0) stops the stream without changing saved settings.
     func startGamepadInput(_ handler: @escaping (GamepadSample) -> Void) -> Bool {
         guard !closed, openStatus == kIOReturnSuccess else { return false }
         testInputHandler = handler
