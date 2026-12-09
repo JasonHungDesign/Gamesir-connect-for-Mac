@@ -23,7 +23,7 @@ enum SAPJoyHardwareProfile {
     }
 }
 
-private enum SuperNovaLightEffect: UInt8, CaseIterable {
+enum SuperNovaLightEffect: UInt8, CaseIterable {
     case off, steady, breathing, colorful, rainbow, radar
 
     static let titles = ["关闭", "单色", "呼吸", "幻彩", "彩虹", "雷达"]
@@ -204,6 +204,7 @@ struct SAPJoySettingsPage: View {
     @State private var advancedStick = false
     @State private var sample: GamepadSample?
     @State private var tryVibration = false
+    @State private var showDetails = false
 
     private let stripColor = SAPJoyPanelBlock.lightColor(4)
 
@@ -253,28 +254,12 @@ struct SAPJoySettingsPage: View {
     private var watchesInput: Bool { [.sticks, .triggers, .vibrations].contains(page) }
 
     var body: some View {
-        VStack(spacing: 10) {
-            header
-            HStack(spacing: 12) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 17) {
-                        if !blocks.isEmpty {
-                            controls
-                                .disabled(model.sapJoyConfigBusy)
-                        } else {
-                            Text(model.offlineStatus).font(.callout).foregroundStyle(P.text2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(16)
-                }
-                .frame(width: 322)
-                .frame(maxHeight: .infinity)
-                .background(P.card, in: RoundedRectangle(cornerRadius: 12))
-                preview
-            }
+        SuperNovaWorkspace {
+            stage
+        } controls: {
+            workspaceControls
         }
-        .padding(14)
+        .tint(Color(hex: 0x96B6E2))
         .onAppear { load(); startInput() }
         .onDisappear { if watchesInput { model.stopGamepadInput() } }
         .onChange(of: blocks) { _ in load() }
@@ -284,30 +269,240 @@ struct SAPJoySettingsPage: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(page.title).font(.system(size: 21, weight: .semibold))
-                if let message = model.sapJoyPanelMessage, !blocks.isEmpty {
-                    Text(message).font(.caption).foregroundStyle(P.text2)
+    private var stage: some View {
+        SuperNovaStage { width, height in
+            ZStack {
+                SuperNovaPhoto(angle: page == .triggers ? .oblique : .front,
+                               active: highlightedKeys, sample: sample, previewsDraft: page == .lights,
+                               onSelect: page == .sticks || page == .triggers ? selectSide : nil,
+                               selectableKeys: page == .sticks ? [6, 9] : [5, 8])
+                    .frame(width: width, height: height)
+                if page == .vibrations { motorMarkers(width: width, height: height) }
+                if page == .motion {
+                    Ellipse().stroke(Color(hex: 0x93BBEF).opacity(0.65),
+                                     style: StrokeStyle(lineWidth: 1.4, dash: [4, 4]))
+                        .frame(width: width * 0.23, height: height * 0.17)
+                        .rotationEffect(.degrees(-16))
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            Spacer()
-            if !blocks.isEmpty {
-                Button("重新读取") {
-                    Task { await model.readSAPJoyPanels(blocks, force: true, sharedOption: sharedOption) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .leading) {
+                if page == .motion || page == .triggers {
+                    responseCard.padding(.leading, 42)
                 }
-                .help("用手柄当前的参数替换本页未保存的改动")
-                Button("写入并保存") {
-                    Task { await model.saveSAPJoyPanels(blocks, sharedOption: sharedOption) }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(P.accent)
-                .disabled(!model.hasSAPJoyPanelEdits(blocks, sharedOption: sharedOption))
+            }
+            .overlay(alignment: .trailing) {
+                if page == .triggers { travelCard.padding(.trailing, 42) }
             }
         }
-        .padding(.horizontal, 3)
+    }
+
+    private var highlightedKeys: Set<UInt8> {
+        switch page {
+        case .sticks: return [side == 0 ? 6 : 9]
+        case .triggers: return [side == 0 ? 5 : 8]
+        default: return []
+        }
+    }
+
+    private func selectSide(_ key: UInt8) {
+        if (page == .sticks && key == 6) || (page == .triggers && key == 5) { side = 0 }
+        if (page == .sticks && key == 9) || (page == .triggers && key == 8) { side = 1 }
+    }
+
+    private func motorMarkers(width: CGFloat, height: CGFloat) -> some View {
+        HStack {
+            motorMarker(sample?.lt ?? 0).rotationEffect(.degrees(22))
+            Spacer()
+            motorMarker(sample?.rt ?? 0).rotationEffect(.degrees(-22))
+        }
+        .frame(width: width * 0.87)
+        .offset(y: height * 0.22)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func motorMarker(_ travel: Double) -> some View {
+        let color = Color(hex: 0x99C6FF)
+        return RoundedRectangle(cornerRadius: 8)
+            .fill(color.opacity(travel >= 0.5 ? 0.6 : 0.18))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(color))
+            .frame(width: 48, height: 40)
+    }
+
+    private var responseCard: some View {
+        let points = {
+            guard let curve, let p = curve.pointsOffset, let bytes = model.sapJoyPanelDrafts[curve] else {
+                return [CGPoint.zero, CGPoint(x: 1, y: 1)]
+            }
+            return stride(from: 0, to: 10, by: 2).map {
+                CGPoint(x: Double(bytes[p + $0]) / 100, y: Double(bytes[p + $0 + 1]) / 100)
+            }
+        }()
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(page == .motion ? "体感响应" : "扳机响应").font(.caption.weight(.semibold))
+            CurveBox(points: points, size: 112)
+        }
+        .padding(12)
+        .background(Color(hex: 0x111C2B), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x283A51)))
+    }
+
+    private var travelCard: some View {
+        let travel = (side == 0 ? sample?.lt : sample?.rt) ?? 0
+        return VStack(alignment: .leading, spacing: 7) {
+            Text(side == 0 ? "实时行程 · LT" : "实时行程 · RT")
+                .font(.caption).foregroundStyle(P.text2)
+            Text(travel.formatted(.percent.precision(.fractionLength(0))))
+                .font(.title2.weight(.semibold).monospacedDigit())
+            ProgressView(value: travel).progressViewStyle(.linear)
+        }
+        .frame(width: 114, alignment: .leading)
+        .padding(12)
+        .background(Color(hex: 0x111C2B), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x283A51)))
+    }
+
+    private var workspaceControls: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(page.title)设置").font(.system(size: 14, weight: .semibold))
+                if let message = model.sapJoyPanelMessage, !blocks.isEmpty {
+                    Text(message).font(.caption2).foregroundStyle(P.text2)
+                }
+            }
+            .frame(width: 114, alignment: .leading)
+            if blocks.isEmpty {
+                Text(model.offlineStatus).font(.caption).foregroundStyle(P.text2)
+                Spacer()
+            } else {
+                quickControls.frame(maxWidth: .infinity, alignment: .leading)
+                    .disabled(model.sapJoyConfigBusy)
+            }
+            VStack(alignment: .trailing, spacing: 7) {
+                if !blocks.isEmpty {
+                    Button(page == .sticks ? "高级设置" : "更多设置") {
+                        advancedStick = page == .sticks && model.sapJoyPanelDrafts[.stickOutput(side)] != nil
+                        showDetails.toggle()
+                    }
+                    .font(.caption)
+                    .popover(isPresented: $showDetails, arrowEdge: .bottom) { detailedControls }
+                }
+                SuperNovaApply(enabled: !model.sapJoyConfigBusy
+                               && model.hasSAPJoyPanelEdits(blocks, sharedOption: sharedOption)) {
+                    Task { await model.saveSAPJoyPanels(blocks, sharedOption: sharedOption) }
+                }
+            }
+        }
+    }
+
+    private var detailedControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) { controls }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("重新读取") {
+                Task { await model.readSAPJoyPanels(blocks, force: true, sharedOption: sharedOption) }
+            }
+            .help("用手柄当前的参数替换本页未保存的改动")
+        }
+        .padding(18)
+        .frame(width: 370, height: 420)
         .disabled(model.sapJoyConfigBusy)
+    }
+
+    @ViewBuilder
+    private var quickControls: some View {
+        switch page {
+        case .sticks:
+            HStack(spacing: 18) {
+                sidePicker(left: "左摇杆", right: "右摇杆").frame(width: 135)
+                if let bytes = model.sapJoyPanelDrafts[.stickCurve(side)],
+                   let p = SAPJoyPanelBlock.stickCurve(side).pointsOffset {
+                    slider("内死区", .stickCurve(side), p, value: bytes[p],
+                           range: 0...max(0, Int(bytes[p + 8]) - 1), unit: "%")
+                } else { waiting }
+            }
+        case .triggers:
+            HStack(alignment: .top, spacing: 16) {
+                sidePicker(left: "LT", right: "RT").frame(width: 100)
+                if let bytes = model.sapJoyPanelDrafts[.trigger(side)],
+                   let p = SAPJoyPanelBlock.trigger(side).pointsOffset {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            choice(.init(1, "快速扳机", ["关闭", "自适应", "固定"]),
+                                   .trigger(side), value: bytes[1])
+                            choice(.init(p + 10, "曲线", ["线性", "凹凸", "S 曲线", "自定义"]),
+                                   .trigger(side), value: bytes[p + 10])
+                        }
+                        HStack(spacing: 15) {
+                            slider("起始死区", .trigger(side), p, value: bytes[p],
+                                   range: 0...max(0, Int(bytes[p + 8]) - 1), unit: "%")
+                            slider("起始反死区", .trigger(side), p + 1, value: bytes[p + 1],
+                                   range: 0...Int(bytes[p + 9]), unit: "%")
+                        }
+                    }
+                } else { waiting }
+            }
+        case .motion:
+            if let bytes = model.sapJoyPanelDrafts[.motionOutput] {
+                let fields = SAPJoyPanelBlock.motionOutput.fields(for: bytes)
+                VStack(spacing: 8) {
+                    motionChoices(Array(fields.prefix(3)), bytes: bytes)
+                    motionChoices(Array(fields.dropFirst(3).prefix(2)), bytes: bytes)
+                }
+            } else { waiting }
+        case .vibrations:
+            if let bytes = model.sapJoyPanelDrafts[.vibration] {
+                HStack(spacing: 14) {
+                    slider("左握把强度", .vibration, 0, value: bytes[0], step: 25, unit: "%")
+                    slider("右握把强度", .vibration, 1, value: bytes[1], step: 25, unit: "%")
+                    Button("测试震动") { Task { await model.previewSAPJoyVibration(left: true, right: true) } }
+                }
+            } else { waiting }
+        case .lights:
+            if let bytes = model.sapJoyPanelDrafts[.light] {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("灯效", selection: Binding(
+                        get: { Int(model.sapJoyPanelDrafts[.light]?[2] ?? bytes[2]) },
+                        set: { model.editSAPJoyPanel(.light, offset: 2, value: $0) }
+                    )) {
+                        ForEach(SuperNovaLightEffect.allCases, id: \.rawValue) { effect in
+                            Text(SuperNovaLightEffect.titles[Int(effect.rawValue)]).tag(Int(effect.rawValue))
+                        }
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    if let effect = SuperNovaLightEffect(rawValue: bytes[2]), effect != .off {
+                        if effect.hasColor, let color = model.sapJoyPanelDrafts[stripColor] { hueSlider(color[1]) }
+                        HStack(spacing: 18) {
+                            if effect.hasColor, let color = model.sapJoyPanelDrafts[stripColor] {
+                                slider("饱和度", stripColor, 2, value: color[2], range: 1...100, unit: "%")
+                            }
+                            slider("亮度", .light, 0, value: bytes[0], range: 1...100, unit: "%")
+                            if effect.hasSpeed {
+                                slider("速度", .light, 1, value: bytes[1], range: 1...100, unit: "%")
+                            }
+                        }
+                        .frame(maxWidth: 455, alignment: .leading)
+                    }
+                }
+            } else { waiting }
+        default: EmptyView()
+        }
+    }
+
+    private func motionChoices(_ fields: [SAPJoyPanelBlock.Field], bytes: [UInt8]) -> some View {
+        HStack(spacing: 10) {
+            ForEach(fields) { field in
+                VStack(alignment: .leading, spacing: 3) {
+                    GroupLabel(text: field.name)
+                    editor(field, .motionOutput, value: bytes[field.id]).labelsHidden()
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     @ViewBuilder
@@ -581,13 +776,31 @@ struct SAPJoySettingsPage: View {
                 GroupLabel(text: "色相")
                 Text("\(Int(position.wrappedValue))°").font(.caption.monospacedDigit()).foregroundStyle(P.text2)
             }
-            Slider(value: position, in: 0...360, step: 1)
+            GeometryReader { geo in
+                let track = max(1, geo.size.width - 12)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(LinearGradient(colors: (0...6).map {
+                            Color(hue: Double($0) / 6, saturation: 0.87, brightness: 1)
+                        }, startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 4)
+                    Circle().fill(Color(hex: 0xDEEBFF)).frame(width: 12, height: 12)
+                        .offset(x: track * position.wrappedValue / 360)
+                }
+                .frame(height: geo.size.height)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    position.wrappedValue = min(360, max(0, (drag.location.x - 6) / track * 360))
+                })
+                .accessibilityElement()
                 .accessibilityLabel("色相")
-                .tint(Color(hue: position.wrappedValue / 360, saturation: 0.8, brightness: 0.95))
-            Capsule()
-                .fill(LinearGradient(colors: (0...6).map { Color(hue: Double($0) / 6, saturation: 1, brightness: 1) },
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(height: 3)
+                .accessibilityValue("\(Int(position.wrappedValue)) 度")
+                .accessibilityAdjustableAction { direction in
+                    let delta = direction == .increment ? 2.0 : -2.0
+                    position.wrappedValue = min(360, max(0, position.wrappedValue + delta))
+                }
+            }
+            .frame(height: 18)
         }
     }
 
@@ -630,153 +843,4 @@ struct SAPJoySettingsPage: View {
         .tint(P.accent)
     }
 
-    private var stripStyle: Color? {
-        guard page == .lights,
-              let light = model.sapJoyPanelDrafts[.light],
-              let effect = SuperNovaLightEffect(rawValue: light[2]), effect != .off else { return nil }
-        guard effect.hasColor, let hsv = model.sapJoyPanelDrafts[stripColor] else {
-            return P.accent.opacity(Double(min(light[0], 100)) / 100)
-        }
-        return Color(hue: Double(hsv[1]) / 255, saturation: Double(min(hsv[2], 100)) / 100,
-                     brightness: Double(min(light[0], 100)) / 100)
-    }
-
-    private var preview: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.025))
-            SAPJoySettingsPreview(page: page, side: side, sample: sample, stripColor: stripStyle,
-                                  vibration: model.sapJoyPanelDrafts[.vibration] ?? [])
-            if let curve, let p = curve.pointsOffset, let bytes = model.sapJoyPanelDrafts[curve] {
-                let points = stride(from: 0, to: 10, by: 2).map {
-                    CGPoint(x: Double(bytes[p + $0]) / 100, y: Double(bytes[p + $0 + 1]) / 100)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("响应曲线").font(.caption).foregroundStyle(P.text2)
-                    CurveBox(points: points, size: 112)
-                }
-                .padding(13)
-            }
-        }
-    }
-}
-
-private struct SAPJoySettingsPreview: View {
-    let page: Page
-    let side: UInt8
-    let sample: GamepadSample?
-    let stripColor: Color?
-    let vibration: [UInt8]
-
-    var body: some View {
-        GeometryReader { geo in
-            let width = min(geo.size.width * 0.70, geo.size.height * 1.04, 520)
-            if page == .triggers && PhotoPadArt.availableAngles.contains(.top) {
-                let trigger: UInt8 = side == 0 ? 5 : 8
-                let travel = (side == 0 ? sample?.lt : sample?.rt) ?? 0
-                VStack(spacing: 8) {
-                    PhotoPadAngle(angle: .top, active: [trigger])
-                    if sample != nil { GaugeArc(progress: travel, size: 66) }
-                }
-                .frame(width: width, height: min(geo.size.height * 0.73, 440))
-                .position(x: geo.size.width * 0.55, y: geo.size.height * 0.54)
-            } else if page == .sticks || page == .triggers {
-                let diameter = min(geo.size.width * 0.59, geo.size.height * 0.65, 390)
-                detail(diameter: diameter)
-                    .frame(width: diameter, height: diameter)
-                    .position(x: geo.size.width * 0.60, y: geo.size.height * 0.53)
-            } else {
-                face(width: width)
-                    .position(x: geo.size.width * 0.52, y: geo.size.height * 0.50)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func detail(diameter: CGFloat) -> some View {
-        let stickID: UInt8 = side == 0 ? 6 : 9
-        let stick = PhotoPadArt.frontSpots.first(where: { $0.id == stickID })?.bounds ?? .zero
-        let point = page == .sticks ? CGPoint(x: stick.midX, y: stick.midY)
-            : CGPoint(x: side == 0 ? 225 : 656, y: 26)
-        let scale = diameter / 415
-        let width = PadArt.imageW * scale
-        let height = PadArt.imageH * scale
-        let input = (side == 0 ? sample?.left : sample?.right) ?? .zero
-        let trigger = (side == 0 ? sample?.lt : sample?.rt) ?? 0
-        return ZStack {
-            GeometryReader { _ in
-                ZStack {
-                    Color.black.opacity(0.30)
-                    PadFaceImage(realistic: true)
-                        .frame(width: width, height: height)
-                        .position(x: diameter / 2 + width / 2 - point.x * scale,
-                                  y: diameter * (page == .sticks ? 0.5 : 0.45) + height / 2 - point.y * scale)
-                    if page == .sticks, sample != nil {
-                        Circle().strokeBorder(P.accent.opacity(0.75), lineWidth: 2)
-                            .frame(width: stick.width * scale, height: stick.height * scale)
-                            .position(x: diameter / 2, y: diameter / 2)
-                        Circle().fill(.white)
-                            .frame(width: 6, height: 6)
-                            .position(x: diameter / 2 + input.x * stick.width * scale / 2,
-                                      y: diameter / 2 - input.y * stick.height * scale / 2)
-                    }
-                }
-            }
-            .frame(width: diameter, height: diameter)
-            .clipShape(Circle())
-            if page == .triggers, sample != nil {
-                GaugeArc(progress: trigger, size: diameter * 0.25)
-                    .position(x: diameter * 0.24, y: diameter * 0.24)
-            } else if page == .sticks, sample != nil {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("X  \(Double(input.x).formatted(.percent.precision(.fractionLength(1))))")
-                    Text("Y  \(Double(input.y).formatted(.percent.precision(.fractionLength(1))))")
-                }
-                .font(.caption.monospacedDigit())
-                .padding(6)
-                .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 5))
-                .position(x: diameter * 0.50, y: diameter * 0.72)
-            }
-        }
-    }
-
-    private func face(width: CGFloat) -> some View {
-        let height = width * PadArt.imageH / PadArt.imageW
-        return ZStack {
-            PadFaceImage(realistic: true)
-            if let stripColor {
-                if let left = PhotoPadArt.image("strip-left"), let right = PhotoPadArt.image("strip-right") {
-                    ForEach([left, right], id: \.self) { mask in
-                        stripColor
-                            .mask(Image(nsImage: mask).resizable().interpolation(.high))
-                            .shadow(color: stripColor, radius: 7)
-                    }
-                } else {
-                    Path { path in
-                        for mirrored in [false, true] {
-                            func point(_ x: Double, _ y: Double) -> CGPoint {
-                                CGPoint(x: (mirrored ? 1 - x : x) * width, y: y * height)
-                            }
-                            path.move(to: point(0.135, 0.17))
-                            path.addQuadCurve(to: point(0.10, 0.40), control: point(0.075, 0.33))
-                            path.addQuadCurve(to: point(0.293, 0.72), control: point(0.10, 0.50))
-                        }
-                    }
-                    .stroke(stripColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .shadow(color: stripColor, radius: 7)
-                }
-            }
-            if page == .vibrations && vibration.count >= 2 {
-                ForEach(0..<2) { index in
-                    let active = (index == 0 ? sample?.lt : sample?.rt) ?? 0
-                    Text("\(vibration[index])%")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .padding(5)
-                        .background(active >= 0.5 ? P.accent : .black.opacity(0.65),
-                                    in: RoundedRectangle(cornerRadius: 4))
-                        .position(x: width * (index == 0 ? 0.14 : 0.86), y: height * 0.77)
-                }
-            }
-        }
-        .frame(width: width, height: height)
-    }
 }

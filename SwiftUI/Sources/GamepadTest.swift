@@ -175,11 +175,34 @@ private final class GamepadTestMonitor: ObservableObject {
 }
 
 struct GamepadTestPage: View {
+    var workspaceStyle = false
+    @State private var angle: PhotoPadArt.Angle = .oblique
+    private let testBlue = Color(hex: 0x96B6E2)
     @EnvironmentObject private var model: AppModel
     @StateObject private var input = GamepadTestMonitor()
     private let ticks = Timer.publish(every: 1.0 / 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        Group {
+            if workspaceStyle { superNovaTest }
+            else { legacyTest }
+        }
+        .onAppear { input.connect(using: model) }
+        .onDisappear { input.detach(from: model) }
+        .onReceive(ticks) { _ in input.present() }
+        .onChange(of: model.phase) { _ in input.connect(using: model) }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
+            if !model.detectedSAPJoy { input.connect(using: model) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
+            if !model.detectedSAPJoy { input.connect(using: model) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            input.detach(from: model)
+        }
+    }
+
+    private var legacyTest: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
@@ -202,18 +225,68 @@ struct GamepadTestPage: View {
             .frame(maxWidth: 1310)
             .frame(maxWidth: .infinity)
         }
-        .onAppear { input.connect(using: model) }
-        .onDisappear { input.detach(from: model) }
-        .onReceive(ticks) { _ in input.present() }
-        .onChange(of: model.phase) { _ in input.connect(using: model) }
-        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
-            if !model.detectedSAPJoy { input.connect(using: model) }
+    }
+
+    private var superNovaTest: some View {
+        SuperNovaWorkspace {
+            SuperNovaStage { width, height in
+                SuperNovaPhoto(angle: angle,
+                               active: input.sample?.pressed ?? [],
+                               sample: input.sample)
+                    .frame(width: width * 0.87, height: height * 0.87)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .leading) {
+                        VStack(spacing: 8) {
+                            stick("Test left stick", point: input.sample?.left)
+                            stick("Test right stick", point: input.sample?.right)
+                        }
+                        .padding(13)
+                        .frame(width: 138)
+                        .modifier(TestReadout())
+                        .padding(.leading, 28)
+                    }
+                    .overlay(alignment: .trailing) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            sectionTitle("Test triggers")
+                            trigger("LT", value: input.sample?.lt)
+                            trigger("RT", value: input.sample?.rt)
+                            Divider()
+                            historyPanel
+                        }
+                        .padding(12)
+                        .frame(width: 182)
+                        .modifier(TestReadout())
+                        .padding(.trailing, 28)
+                    }
+            }
+            .overlay(alignment: .top) {
+                HStack(spacing: 8) {
+                    Text(statusDetail ?? input.deviceName ?? "等待手柄连接")
+                        .font(.caption).foregroundStyle(P.text2)
+                    if input.status != .live {
+                        Button("重新检测") { retry() }.buttonStyle(.borderless)
+                    }
+                }
+                .padding(.top, 16)
+            }
+            .overlay(alignment: .bottom) {
+                Picker("查看角度", selection: $angle) {
+                    Text("正面").tag(PhotoPadArt.Angle.oblique)
+                    Text("背面").tag(PhotoPadArt.Angle.rear)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+            }
+        } controls: {
+            buttonPanel
         }
-        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
-            if !model.detectedSAPJoy { input.connect(using: model) }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            input.detach(from: model)
+        .tint(testBlue)
+    }
+
+    private func retry() {
+        if model.detectedSAPJoy && !model.connected {
+            model.scheduleScan(after: 0)
+        } else {
+            input.connect(using: model)
         }
     }
 
@@ -239,11 +312,7 @@ struct GamepadTestPage: View {
             }
             if input.status == .unavailable || input.status == .searching || input.status == .waiting {
                 Button(L10n.shared.t("Test retry")) {
-                    if model.detectedSAPJoy && !model.connected {
-                        model.scheduleScan(after: 0)
-                    } else {
-                        input.connect(using: model)
-                    }
+                    retry()
                 }
                 .buttonStyle(.bordered)
             }
@@ -270,16 +339,16 @@ struct GamepadTestPage: View {
                     let pressed = input.sample?.pressed.contains(id) == true
                     Text(GamepadSample.label(for: id))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(pressed ? .white : P.text2)
+                        .foregroundStyle(pressed && workspaceStyle ? Color(hex: 0x101A29) : (pressed ? .white : P.text2))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: 27)
-                        .background(pressed ? P.accent : Color.white.opacity(0.06),
+                        .background(pressed ? (workspaceStyle ? testBlue : P.accent) : Color.white.opacity(0.06),
                                     in: RoundedRectangle(cornerRadius: 6))
                 }
             }
         }
-        .padding(13)
-        .background(P.card, in: RoundedRectangle(cornerRadius: 10))
+        .padding(workspaceStyle ? 0 : 13)
+        .background { if !workspaceStyle { RoundedRectangle(cornerRadius: 10).fill(P.card) } }
     }
 
     private var analogPanel: some View {
@@ -322,7 +391,7 @@ struct GamepadTestPage: View {
         HStack(spacing: 9) {
             Text(title).frame(width: 21, alignment: .leading)
             ProgressView(value: value ?? 0)
-                .tint(P.accent)
+                .tint(workspaceStyle ? testBlue : P.accent)
                 .accessibilityLabel(title)
             Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
                 .frame(width: 37, alignment: .trailing)
@@ -366,9 +435,17 @@ struct GamepadTestPage: View {
     }
 
     private func sectionTitle(_ key: String) -> some View {
-        Text(L10n.shared.t(key))
+        Text(key == "Test triggers" ? "扳机行程" : L10n.shared.t(key))
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(P.text)
+    }
+}
+
+private struct TestReadout: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color(hex: 0x111C2C), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x2C3C50)))
     }
 }
 

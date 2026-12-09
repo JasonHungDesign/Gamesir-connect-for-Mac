@@ -15,10 +15,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var sapJoyPanelDrafts: [SAPJoyPanelBlock: [UInt8]] = [:]
     @Published private(set) var sapJoyConfigBusy = false
     @Published private(set) var sapJoyPanelMessage: String?
-    private var sapJoyPanelOriginals: [SAPJoyPanelBlock: [UInt8]] = [:]
+    @Published private var sapJoyPanelOriginals: [SAPJoyPanelBlock: [UInt8]] = [:]
     private var scanAfterSAPJoyOperation = false
-    @Published var selected: UInt8 = 36
-    @Published private(set) var draft: KeyMapping = .blank(36)
+    private static let initialKey: UInt8 =
+        Bundle.main.bundleIdentifier?.hasPrefix("com.hung.gamesir.t4npro") == true ? 1 : 36
+    @Published var selected: UInt8 = AppModel.initialKey
+    @Published private(set) var draft: KeyMapping = .blank(AppModel.initialKey)
     @Published private(set) var profile: Int = 0
     @Published private(set) var progress: (done: Int, total: Int)?
     @Published private(set) var toast: String?
@@ -284,7 +286,11 @@ final class AppModel: ObservableObject {
         sapJoySession?.stopGamepadInput()
     }
 
-    func readSAPJoyPanels(_ blocks: [SAPJoyPanelBlock], force: Bool = false, sharedOption: Int? = nil) async {
+    func superNovaLightBytes(_ block: SAPJoyPanelBlock, draft: Bool) -> [UInt8]? {
+        draft ? sapJoyPanelDrafts[block] : sapJoyPanelOriginals[block]
+    }
+
+    func readSAPJoyPanels(_ blocks: [SAPJoyPanelBlock], force: Bool = false, sharedOption: Int? = nil, reportStatus: Bool = true) async {
         guard let session = sapJoySession, let hardware = sapJoyHardware, connected else { return }
         while sapJoyConfigBusy {
             do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
@@ -294,7 +300,7 @@ final class AppModel: ObservableObject {
         guard !toRead.isEmpty else { return }
         sapJoyConfigBusy = true
         defer { finishSAPJoyOperation() }
-        sapJoyPanelMessage = "正在读取机内设置…"
+        if reportStatus { sapJoyPanelMessage = "正在读取机内设置…" }
         var received = 0
         for block in toRead {
             if let bytes = await session.readPanel(block) {
@@ -311,7 +317,9 @@ final class AppModel: ObservableObject {
                 received += 1
             }
         }
-        sapJoyPanelMessage = received == toRead.count ? "已读取机内设置" : "已读取 \(received)/\(toRead.count) 组参数"
+        if reportStatus {
+            sapJoyPanelMessage = received == toRead.count ? "已读取机内设置" : "已读取 \(received)/\(toRead.count) 组参数"
+        }
     }
 
     func hasSAPJoyPanelEdits(_ blocks: [SAPJoyPanelBlock], sharedOption: Int? = nil) -> Bool {

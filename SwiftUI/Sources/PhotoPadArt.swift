@@ -103,7 +103,8 @@ enum PhotoPadArt {
         }
     }()
 
-    static func highlight(_ id: UInt8, on angle: Angle, color: Color) -> some View {
+    static func highlight(_ id: UInt8, on angle: Angle, color: Color,
+                          fallbackShape: AnyShape = AnyShape(RoundedRectangle(cornerRadius: 6))) -> some View {
         GeometryReader { geo in
             if let mask = image("\(angle.rawValue)-\(id)") {
                 let part = Image(nsImage: mask).resizable().interpolation(.high)
@@ -113,9 +114,9 @@ enum PhotoPadArt {
                     .shadow(color: color.opacity(0.95), radius: 4)
                     .shadow(color: color.opacity(0.48), radius: 8)
             } else {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(color.opacity(0.44))
-                    .frame(width: geo.size.width, height: geo.size.height)
+                fallbackShape.fill(color.opacity(0.25))
+                    .overlay { fallbackShape.stroke(color.opacity(0.78), lineWidth: 1) }
+                    .shadow(color: color.opacity(0.58), radius: 5)
             }
         }
         .allowsHitTesting(false)
@@ -127,6 +128,9 @@ struct PhotoPadAngle: View {
     var active: Set<UInt8> = []
     var sample: GamepadSample? = nil
     var onSelect: ((UInt8) -> Void)? = nil
+    var stripColor: Color? = nil
+    var selectableKeys: Set<UInt8>? = nil
+    var highlightColor = P.accent
 
     var body: some View {
         GeometryReader { geo in
@@ -134,21 +138,21 @@ struct PhotoPadAngle: View {
                 let scale = min(geo.size.width / scene.width, geo.size.height / scene.height)
                 let size = CGSize(width: scene.width * scale, height: scene.height * scale)
                 ZStack(alignment: .topLeading) {
-                    if angle == .oblique {
-                        Image(nsImage: image).resizable().interpolation(.high)
-                            .clipShape(ObliqueSilhouette())
-                            .accessibilityHidden(true)
-                    } else {
-                        Image(nsImage: image).resizable().interpolation(.high)
+                    Image(nsImage: image).resizable().interpolation(.high)
+                        .accessibilityHidden(true)
+                    if let stripColor {
+                        lighting(stripColor, size: size)
+                            .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
                     ForEach(scene.parts) { part in
                         let rect = scene.bounds(for: part, in: size)
                         ZStack {
                             if isHighlighted(part.id) {
-                                PhotoPadArt.highlight(part.id, on: angle, color: P.accent)
+                                PhotoPadArt.highlight(part.id, on: angle, color: highlightColor,
+                                                      fallbackShape: part.hitShape)
                             }
-                            if let onSelect, PadKey.byID[part.id] != nil {
+                            if let onSelect, PadKey.byID[part.id] != nil, selectableKeys?.contains(part.id) ?? true {
                                 Button {
                                     onSelect(part.id)
                                 } label: {
@@ -158,7 +162,7 @@ struct PhotoPadAngle: View {
                                 .accessibilityLabel(part.label)
                                 .help(part.label)
                             }
-                            if angle == .oblique, let sample, part.id == 6 || part.id == 9 {
+                            if let sample, part.id == 6 || part.id == 9 {
                                 let input = part.id == 6 ? sample.left : sample.right
                                 Circle()
                                     .fill(Color(hex: 0x68D8AE))
@@ -178,39 +182,37 @@ struct PhotoPadAngle: View {
         }
     }
 
+    @ViewBuilder
+    private func lighting(_ color: Color, size: CGSize) -> some View {
+        if angle == .front {
+            ForEach(["strip-left", "strip-right"], id: \.self) { key in
+                if let mask = PhotoPadArt.image(key) {
+                    color.mask(Image(nsImage: mask).resizable().interpolation(.high))
+                        .shadow(color: color.opacity(0.38), radius: 3)
+                }
+            }
+        } else if angle == .oblique {
+            Path { path in
+                for mirrored in [false, true] {
+                    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                        CGPoint(x: (mirrored ? 1 - x : x) * size.width, y: y * size.height)
+                    }
+                    path.move(to: point(0.166, 0.193))
+                    path.addCurve(to: point(0.111, 0.44), control1: point(0.138, 0.261),
+                                  control2: point(0.099, 0.354))
+                    path.addCurve(to: point(0.287, 0.772), control1: point(0.117, 0.532),
+                                  control2: point(0.226, 0.666))
+                }
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+            .shadow(color: color.opacity(0.38), radius: 3)
+        }
+    }
+
     private func isHighlighted(_ id: UInt8) -> Bool {
         if active.contains(id) { return true }
         if id == 5 { return (sample?.lt ?? 0) > 0.08 }
         if id == 8 { return (sample?.rt ?? 0) > 0.08 }
         return false
-    }
-}
-
-// Keep the softly shaded cutout from extending onto the app background.
-private struct ObliqueSilhouette: Shape {
-    func path(in rect: CGRect) -> Path {
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * rect.width / 1536, y: rect.minY + y * rect.height / 1024)
-        }
-        return Path { path in
-            path.move(to: p(521, 102))
-            path.addLine(to: p(1014, 102))
-            path.addQuadCurve(to: p(1080, 76), control: p(1057, 103))
-            path.addCurve(to: p(1272, 111), control1: p(1104, 29), control2: p(1225, 38))
-            path.addCurve(to: p(1435, 438), control1: p(1349, 189), control2: p(1391, 289))
-            path.addCurve(to: p(1517, 837), control1: p(1475, 552), control2: p(1528, 732))
-            path.addCurve(to: p(1378, 1003), control1: p(1515, 922), control2: p(1473, 1005))
-            path.addCurve(to: p(1100, 798), control1: p(1274, 1003), control2: p(1181, 873))
-            path.addQuadCurve(to: p(1008, 773), control: p(1066, 773))
-            path.addLine(to: p(528, 773))
-            path.addQuadCurve(to: p(436, 798), control: p(470, 773))
-            path.addCurve(to: p(158, 1003), control1: p(355, 873), control2: p(262, 1003))
-            path.addCurve(to: p(19, 837), control1: p(63, 1005), control2: p(21, 922))
-            path.addCurve(to: p(101, 438), control1: p(8, 732), control2: p(61, 552))
-            path.addCurve(to: p(264, 111), control1: p(145, 289), control2: p(187, 189))
-            path.addCurve(to: p(456, 76), control1: p(311, 38), control2: p(432, 29))
-            path.addQuadCurve(to: p(521, 102), control: p(479, 103))
-            path.closeSubpath()
-        }
     }
 }

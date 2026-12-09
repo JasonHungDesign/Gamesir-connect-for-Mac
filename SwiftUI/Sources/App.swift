@@ -20,6 +20,16 @@ struct GameSirPadApp: App {
                 .environmentObject(L10n.shared)
                 .frame(minWidth: 1120, minHeight: 720)
                 .onAppear { model.start() }
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notice in
+                    guard let window = notice.object as? NSWindow,
+                          window.title == "GameSir Connect", window.sheetParent == nil else { return }
+                    DispatchQueue.main.async {
+                        let hasAnotherWindow = NSApp.windows.contains {
+                            $0 !== window && $0.title == window.title && ($0.isVisible || $0.isMiniaturized)
+                        }
+                        if !hasAnotherWindow { NSApp.terminate(nil) }
+                    }
+                }
         }
         .defaultSize(width: 1330, height: 840)
         .windowStyle(.hiddenTitleBar)

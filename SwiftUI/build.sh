@@ -80,6 +80,8 @@ cp "$PLIST" "$BUILT_APP/Contents/Info.plist"
 cp "$ICNS" "$BUILT_APP/Contents/Resources/AppIcon.icns"
 cp Resources/pad_cover.png "$BUILT_APP/Contents/Resources/pad_cover.png"
 cp Resources/driver_l10n.json "$BUILT_APP/Contents/Resources/driver_l10n.json"
+DEVELOPER_DIR="${SDK%/Platforms/*}" xcrun actool --compile "$BUILT_APP/Contents/Resources" \
+    --platform macosx --minimum-deployment-target 13.0 Resources/Brand.xcassets
 if [[ -d Resources/SuperNovaArt ]]; then
     ditto Resources/SuperNovaArt "$BUILT_APP/Contents/Resources/SuperNovaArt"
 fi

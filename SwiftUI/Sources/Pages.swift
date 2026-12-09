@@ -266,6 +266,18 @@ struct DashboardPage: View {
 
 struct ButtonsPage: View {
     @EnvironmentObject var model: AppModel
+    @State private var angle: PhotoPadArt.Angle = .front
+    @State private var showDetails = false
+    @State private var showKeyPicker = false
+
+    private var photoAngle: PhotoPadArt.Angle {
+        angle == .front && !visibleKeys(on: .front).contains(model.selected)
+            && visibleKeys(on: .oblique).contains(model.selected) ? .oblique : angle
+    }
+
+    private func visibleKeys(on angle: PhotoPadArt.Angle) -> Set<UInt8> {
+        Set(PhotoPadArt.scene(angle)?.parts.map(\.id) ?? [])
+    }
 
     private var modifiedIDs: Set<UInt8> {
         var s = Set<UInt8>()
@@ -274,6 +286,113 @@ struct ButtonsPage: View {
     }
 
     var body: some View {
+        if model.usesT4NProLayout { workspace } else { legacy }
+    }
+
+    private var workspace: some View {
+        SuperNovaWorkspace {
+            SuperNovaStage { width, height in
+                SuperNovaPhoto(angle: photoAngle, active: [model.selected],
+                               onSelect: { model.select($0) })
+                    .frame(width: width, height: height)
+            }
+            .overlay(alignment: .bottom) { anglePicker }
+        } controls: {
+            HStack(spacing: 20) {
+                Text("按键映射").font(.system(size: 14, weight: .semibold))
+                keyPicker
+                Divider().frame(height: 34)
+                Text("映射到").foregroundStyle(P.text2)
+                MapPicker(entry: model.draft.maps[0], allowShift: !model.sapJoyController) { entry in
+                    model.setTarget(slot: 0, mode: entry.mode, keyID: entry.keyID)
+                }
+                .disabled(!model.canEditSelected || model.sapJoyConfigBusy)
+                Button("更多") { showDetails.toggle() }
+                    .popover(isPresented: $showDetails) {
+                        ScrollView { editorCard }.frame(width: 330, height: 335)
+                    }
+                SuperNovaApply(enabled: model.isDirty && model.canEditSelected && !model.sapJoyConfigBusy) {
+                    Task { await model.apply() }
+                }
+            }
+            .font(.system(size: 12))
+        }
+        .onAppear {
+            if PadArt.t4nProBackKeys.contains(model.selected) { angle = .rear }
+        }
+    }
+
+    private var keyPicker: some View {
+        Button {
+            showKeyPicker.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(PadArt.backKeyLabel(model.selected, t4nPro: true)).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up").font(.system(size: 9, weight: .semibold))
+            }
+            .padding(.horizontal, 9)
+            .frame(width: 72, height: 28)
+            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("选择要调整的按键")
+        .accessibilityValue(PadArt.backKeyLabel(model.selected, t4nPro: true))
+        .popover(isPresented: $showKeyPicker, arrowEdge: .top) {
+            let frontKeys = visibleKeys(on: .front).union(visibleKeys(on: .oblique))
+            let backKeys = Set(PadArt.t4nProBackKeys)
+            VStack(alignment: .leading, spacing: 12) {
+                keyChoices("正面与肩键", keys: PadKey.all.filter { frontKeys.contains($0.id) }, view: .front)
+                Divider()
+                keyChoices("背键", keys: PadKey.all.filter { backKeys.contains($0.id) }, view: .rear)
+            }
+            .padding(14)
+            .frame(width: 258)
+        }
+    }
+
+    private func keyChoices(_ title: String, keys: [PadKey], view: PhotoPadArt.Angle) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(P.text2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                ForEach(keys, id: \.id) { key in
+                    Button {
+                        model.select(key.id)
+                        angle = view
+                        showKeyPicker = false
+                    } label: {
+                        Text(PadArt.backKeyLabel(key.id, t4nPro: true))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(.white.opacity(key.id == model.selected ? 0.21 : 0.07),
+                                        in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(key.id == model.selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private var anglePicker: some View {
+        Picker("手柄视角", selection: $angle) {
+            Text("正面").tag(PhotoPadArt.Angle.front)
+            Text("背面").tag(PhotoPadArt.Angle.rear)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 150)
+        .onChange(of: angle) { value in
+            var keys = visibleKeys(on: value)
+            if value == .front { keys.formUnion(visibleKeys(on: .oblique)) }
+            if !keys.contains(model.selected) { model.select(value == .rear ? 36 : 1) }
+        }
+    }
+
+    private var legacy: some View {
         SubLayout {
             editorCard
         } right: {

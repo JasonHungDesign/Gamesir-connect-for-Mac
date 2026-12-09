@@ -4,28 +4,46 @@ struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var l10n = L10n.shared
     @State private var page: Page = .dashboard
+    @State private var testerReturnPage: Page = .buttons
 
     init() {
         // 便于截图验收：--page=buttons 之类直接落到指定面板
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--page=") }),
            let p = Page(rawValue: String(arg.dropFirst("--page=".count))) {
             _page = State(initialValue: p)
+        } else if Bundle.main.bundleIdentifier?.hasPrefix("com.hung.gamesir.t4npro") == true {
+            _page = State(initialValue: .buttons)
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(page: page, onNavigate: { p in
-                withAnimation(.easeOut(duration: 0.12)) { page = p }
-            })
+            if usesWorkspace {
+                SuperNovaHeader(page: page,
+                                testing: page == .tester, navigate: navigate,
+                                toggleTest: { navigate(page == .tester ? testerReturnPage : .tester) })
+            } else {
+                TopBar(page: page, onNavigate: navigate)
+            }
 
             pageContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if page != .tester { BottomBar(page: page) }
+            if page != .tester && !usesWorkspace { BottomBar(page: page) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(P.bg)
+        .background {
+            if usesWorkspace { Color(hex: 0x0C121D).ignoresSafeArea(edges: .top) }
+            else { P.bg }
+        }
+        .modifier(WorkspaceTitlebar(enabled: usesWorkspace))
+        .overlay {
+            if usesWorkspace { SuperNovaConnectionStatus() }
+        }
+        .task(id: model.connected && model.sapJoyHardware == .superNova) {
+            guard model.connected, model.sapJoyHardware == .superNova else { return }
+            await model.readSAPJoyPanels([.light, .lightColor(4)], reportStatus: false)
+        }
         .overlay(alignment: .bottom) { toastLayer }
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView().environmentObject(model)
@@ -33,6 +51,13 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .id(l10n.code)
     }
+
+    private func navigate(_ destination: Page) {
+        if destination == .tester && Page.tabs.contains(page) { testerReturnPage = page }
+        page = destination
+    }
+
+    private var usesWorkspace: Bool { model.usesT4NProLayout && (Page.tabs.contains(page) || page == .tester) }
 
     @ViewBuilder
     private var pageContent: some View {
@@ -47,7 +72,7 @@ struct ContentView: View {
             case .triggers:   TriggersPage()
             case .vibrations: VibrationsPage()
             case .lights:     LightsPage()
-            case .tester:     GamepadTestPage()
+            case .tester:     GamepadTestPage(workspaceStyle: usesWorkspace)
             }
         }
     }
@@ -71,6 +96,18 @@ struct ContentView: View {
                     .padding(.bottom, 52)
                     .transition(.opacity.combined(with: .offset(y: 8)))
             }
+        }
+    }
+}
+
+private struct WorkspaceTitlebar: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbarBackgroundVisibility(enabled ? .hidden : .automatic, for: .windowToolbar)
+        } else {
+            content.toolbarBackground(enabled ? .hidden : .automatic, for: .windowToolbar)
         }
     }
 }
