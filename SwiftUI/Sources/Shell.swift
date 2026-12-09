@@ -380,12 +380,13 @@ struct PadStage: View {
 
 /// 只负责把手柄图按比例摆进可用空间
 struct PadFaceImage: View {
+    @Environment(\.controllerArtwork) private var artwork
     var realistic = false
 
     var body: some View {
         GeometryReader { geo in
             let s = min(geo.size.width / PadArt.imageW, geo.size.height / PadArt.imageH)
-            if let ns = (realistic ? PhotoPadArt.image("front") : nil) ?? PadArt.coverImage {
+            if let ns = (realistic ? artwork.image("front") : nil) ?? PadArt.coverImage {
                 Image(nsImage: ns)
                     .resizable()
                     .interpolation(.high)

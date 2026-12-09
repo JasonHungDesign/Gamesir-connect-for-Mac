@@ -38,7 +38,18 @@ struct ContentView: View {
         }
         .modifier(WorkspaceTitlebar(enabled: usesWorkspace))
         .overlay {
-            if usesWorkspace { SuperNovaConnectionStatus() }
+            if usesWorkspace {
+                SuperNovaConnectionStatus()
+                ControllerBatteryStatus()
+            }
+        }
+        .task(id: model.connected) {
+            guard model.connected else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
+                await model.refreshBattery()
+            }
         }
         .task(id: model.connected && model.sapJoyHardware == .superNova) {
             guard model.connected, model.sapJoyHardware == .superNova else { return }
@@ -48,6 +59,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView().environmentObject(model)
         }
+        .environment(\.controllerArtwork, PhotoPadArt.artwork(for: model.sapJoyHardware ?? .superNova))
         .preferredColorScheme(.dark)
         .id(l10n.code)
     }
@@ -157,6 +169,13 @@ struct DiagnosticsView: View {
                     model.scheduleScan(after: 0)
                 }
                 GhostDarkButton(title: L10n.shared.t("Rescan")) { model.scheduleScan(after: 0) }
+                Menu("导出适配资料") {
+                    ForEach(Array(HIDHub.shared.devices().filter { $0.vendorID == 0x3537 || !ControllerCatalog.matches($0).isEmpty }.enumerated()), id: \.offset) { _, device in
+                        Button("\(device.product) · \(device.idString) · UP \(String(format: "%04X", device.usagePage))") {
+                            HIDDiagnosticExport.save(device, model: model)
+                        }
+                    }
+                }
                 Spacer(minLength: 0)
                 GhostDarkButton(title: L10n.shared.t("Close")) { dismiss() }
             }

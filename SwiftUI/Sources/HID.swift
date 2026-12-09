@@ -176,8 +176,8 @@ final class SAPJoyInfoProbe {
     private(set) var openStatus: IOReturn = kIOReturnError
 
     var needsInputMonitoring: Bool {
+        // A stale TCC grant can report granted while this executable cannot open HID.
         openStatus == kIOReturnNotPermitted
-            && IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted
     }
     private var writeAttempts: [String] = []
     private var observedReports: [String] = []

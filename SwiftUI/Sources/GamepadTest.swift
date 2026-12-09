@@ -447,22 +447,23 @@ private struct TestReadout: ViewModifier {
 }
 
 private struct TestPadFace: View {
+    @Environment(\.controllerArtwork) private var artwork
     let sample: GamepadSample?
     let realistic: Bool
     @State private var angle: PhotoPadArt.Angle = .front
 
     var body: some View {
         VStack(spacing: 0) {
-            if realistic && PhotoPadArt.availableAngles.count > 1 {
+            if realistic && artwork.availableAngles.count > 1 {
                 Picker("查看角度", selection: $angle) {
-                    ForEach(PhotoPadArt.availableAngles) { angle in Text(angle.title).tag(angle) }
+                    ForEach(artwork.availableAngles) { angle in Text(angle.title).tag(angle) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: PhotoPadArt.availableAngles.contains(.oblique) ? 280 : 210)
+                .frame(width: artwork.availableAngles.contains(.oblique) ? 280 : 210)
                 .padding(.top, 8)
             }
-            if realistic && angle != .front && PhotoPadArt.availableAngles.contains(angle) {
+            if realistic && angle != .front && artwork.availableAngles.contains(angle) {
                 PhotoPadAngle(angle: angle, active: sample?.pressed ?? [], sample: sample)
                     .padding(10)
             } else {
@@ -484,10 +485,10 @@ private struct TestPadFace: View {
                 PadFaceImage(realistic: realistic)
 
                 if let sample {
-                    if realistic, let photo = PhotoPadArt.scene(.front) {
+                    if realistic, let photo = artwork.scene(.front) {
                         ForEach(photo.parts.filter { sample.pressed.contains($0.id) }) { part in
                             let rect = photo.bounds(for: part, in: CGSize(width: w, height: h))
-                            PhotoPadArt.highlight(part.id, on: .front, color: P.accent)
+                            artwork.highlight(part.id, on: .front, color: P.accent)
                                 .frame(width: rect.width, height: rect.height)
                                 .position(x: rect.midX, y: rect.midY)
                         }
@@ -510,7 +511,7 @@ private struct TestPadFace: View {
     }
 
     private func stickDot(_ point: CGPoint, id: UInt8, scale: CGFloat) -> some View {
-        let spots = realistic ? PhotoPadArt.frontSpots : PadArt.spots
+        let spots = realistic ? artwork.frontSpots : PadArt.spots
         let center = spots.first { $0.id == id }?.bounds ?? .zero
         return Circle().fill(Color(hex: 0x68D8AE)).frame(width: 8, height: 8)
             .position(x: (center.midX + point.x * 39) * scale,

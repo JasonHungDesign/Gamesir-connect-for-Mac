@@ -108,6 +108,22 @@ enum SelfTest {
             }
         }
         print("扳机自检：左右独立，零点、中间值和满行程读数通过")
+        let colorBlock = SAPJoyPanelBlock.lightColor(4)
+        let color: [UInt8] = [4, 40, 100, 50] + Array(repeating: 0, count: 9)
+        var echo = color
+        echo[1] = 39
+        precondition(colorBlock.matchesReadback(echo, expected: color))
+        echo[1] = 38
+        precondition(!colorBlock.matchesReadback(echo, expected: color))
+        echo = color
+        echo[2] = 99
+        precondition(!colorBlock.matchesReadback(echo, expected: color))
+        var wrapped = color
+        wrapped[1] = 0
+        echo = wrapped
+        echo[1] = 255
+        precondition(colorBlock.matchesReadback(echo, expected: wrapped))
+        print("灯条自检：色相量化与环绕通过，拒绝实际颜色不一致")
         print("超长命令  拒绝截断：\(SAPJoyReportCodec.outputReport(reportID: 7, command: Array(repeating: 0, count: 64), reportLength: 64) == nil)")
     }
 }

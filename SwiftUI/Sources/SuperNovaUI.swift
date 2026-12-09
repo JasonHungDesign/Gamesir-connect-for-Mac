@@ -57,6 +57,15 @@ struct SuperNovaHeader: View {
                     Button("总览") { navigate(.dashboard) }
                     Button("重新扫描") { model.scheduleScan(after: 0) }
                     Button("HID 诊断") { model.showDiagnostics = true }
+                    Menu("导出适配资料") {
+                        ForEach(Array(HIDHub.shared.devices().filter {
+                            $0.vendorID == 0x3537 || !ControllerCatalog.matches($0).isEmpty
+                        }.enumerated()), id: \.offset) { _, device in
+                            Button("\(device.product) · \(device.idString) · UP \(String(format: "%04X", device.usagePage))") {
+                                HIDDiagnosticExport.save(device, model: model)
+                            }
+                        }
+                    }
                     Menu(L10n.shared.t("Language")) {
                         ForEach(L10n.languages) { language in
                             Button(language.native) { L10n.shared.set(language.code) }
@@ -181,16 +190,10 @@ struct SuperNovaHeader: View {
     private var glassTrack: some View {
         if #available(macOS 26.0, *) {
             Color.clear.glassEffect(.clear, in: .capsule)
-                .background {
-                    Ellipse()
-                        .fill(Color(hex: 0x729DD6).opacity(0.48))
-                        .frame(width: 315, height: 42)
-                        .blur(radius: 20)
-                        .offset(x: -56, y: -21)
-                }
+
         } else {
             Capsule().fill(.ultraThinMaterial)
-                .background(Color(hex: 0x26364C), in: Capsule())
+                .background(Color.white.opacity(0.06), in: Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
         }
     }
@@ -199,10 +202,10 @@ struct SuperNovaHeader: View {
     private func glassLens(dragging: Bool) -> some View {
         if #available(macOS 26.0, *) {
             Color.clear
-                .glassEffect(.clear.tint(Color(hex: 0xAFCFFF).opacity(dragging ? 0.12 : 0.24)), in: .capsule)
+                .glassEffect(.clear, in: .capsule)
                 .shadow(color: .black.opacity(dragging ? 0.34 : 0.15), radius: dragging ? 8 : 3, y: dragging ? 4 : 1)
         } else {
-            Capsule().fill(Color(hex: 0x5075A0))
+            Capsule().fill(.white.opacity(0.14))
                 .overlay(Capsule().strokeBorder(.white.opacity(0.27)))
         }
     }
@@ -238,14 +241,47 @@ struct SuperNovaHeader: View {
     }
 }
 
+struct ControllerBatteryStatus: View {
+    @EnvironmentObject private var model: AppModel
+
+    private var symbol: String {
+        guard let level = model.batteryPercent else { return "battery.0percent" }
+        switch level {
+        case 0...10: return "battery.0percent"
+        case 11...35: return "battery.25percent"
+        case 36...60: return "battery.50percent"
+        case 61...85: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+
+    var body: some View {
+        if model.connected {
+            HStack(spacing: 7) {
+                Image(systemName: symbol)
+                Text(model.batteryPercent.map { "\($0)%" } ?? "电量未知")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(P.text2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.batteryPercent.map { "手柄电量 \($0)%" } ?? "手柄电量未知")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(.leading, 26)
+            .padding(.bottom, 55)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
 struct SuperNovaConnectionStatus: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("Super Nova")
-                .opacity(model.connected ? 1 : 0)
-                .accessibilityHidden(!model.connected)
+            Text(model.connectedDeviceName ?? SAPJoyHardwareProfile.superNova.displayName)
+                .opacity(model.connectedDeviceName == nil ? 0 : 1)
+                .accessibilityHidden(model.connectedDeviceName == nil)
             connection.frame(minWidth: 86, alignment: .trailing)
         }
         .font(.system(size: 12))
@@ -263,8 +299,8 @@ struct SuperNovaConnectionStatus: View {
             Circle().fill(model.connected ? Color(hex: 0x72D6B1) : P.text3)
                 .frame(width: 7, height: 7).accessibilityHidden(true)
             Text(model.connected
-                 ? (model.info?.transport == "Bluetooth" ? "蓝牙已连接" : "USB 已连接")
-                 : model.statusText)
+                 ? (model.receiverConnection ? "2.4G 已连接" : model.info?.transport == "Bluetooth" ? "蓝牙已连接" : "USB 已连接")
+                 : model.unsupportedDeviceDetected ? "已检测 · 待适配" : model.statusText)
         }
     }
 }
@@ -340,7 +376,7 @@ struct SuperNovaStage<Artwork: View>: View {
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                if model.connected || hasLiveInput {
+                if !model.unsupportedDeviceDetected && (model.connected || hasLiveInput) {
                     artwork(width, height)
                 } else {
                     SuperNovaConnectionGuide()
@@ -354,6 +390,7 @@ struct SuperNovaStage<Artwork: View>: View {
 }
 
 private struct SuperNovaConnectionGuide: View {
+    @EnvironmentObject private var model: AppModel
     var body: some View {
         let edge = Color(hex: 0x78B5F7)
         ZStack {
@@ -361,20 +398,32 @@ private struct SuperNovaConnectionGuide: View {
                 .stroke(edge.opacity(0.34), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
                 .blur(radius: 11)
                 .accessibilityHidden(true)
-            Text("""
-                 现版本需要 USB 有线连接
-                 按住手柄上的「−」和「+」按键切换到 24 灯亮模式
-                 并且需要给 GameSir Connect 输入监控权限
+            Text(model.unsupportedDeviceDetected ? """
+                 已检测到手柄接口
+                 此型号的配置功能尚未适配
+                 请使用「导出适配资料」工具提交设备信息
+                 帮助我们加快适配并补全手柄支持列表
+                 """ : """
+                 当前配置功能仅适配超新星
+                 有线连接请按说明书切换到 XInput 模式
+                 接收器连接须切换到 XInput 模式和配置 PID 模式
+                 超新星按住 M＋Home 约 3 秒切换 PID
+                 请为 GameSir Connect 开启输入监控权限
                  """)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Color(hex: 0xE5EFFF))
                 .multilineTextAlignment(.center)
-                .lineLimit(3)
+                .lineLimit(5)
                 .minimumScaleFactor(0.75)
                 .lineSpacing(6)
                 .frame(maxWidth: 395)
                 .padding(.horizontal, 8)
                 .offset(y: -22)
+            if model.unsupportedDeviceDetected {
+                Button("导出适配资料") { model.showDiagnostics = true }
+                    .buttonStyle(.bordered)
+                    .offset(y: 90)
+            }
         }
     }
 }

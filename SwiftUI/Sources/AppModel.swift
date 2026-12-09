@@ -8,6 +8,9 @@ final class AppModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
+    @Published private(set) var detectedDeviceNames: [String] = []
+    @Published private(set) var batteryPercent: Int?
+    @Published private(set) var receiverConnection = false
     @Published private(set) var info: DeviceInfo?
     @Published private(set) var mappings: [UInt8: KeyMapping] = [:]
     @Published private(set) var sapJoyHardware: SAPJoyHardwareProfile?
@@ -58,12 +61,17 @@ final class AppModel: ObservableObject {
 
     var connected: Bool { phase == .connected }
     var sapJoyController: Bool { sapJoyHardware != nil }
+    var unsupportedDeviceDetected: Bool { !connected && !detectedDeviceNames.isEmpty && !detectedSAPJoy }
+    var connectedDeviceName: String? {
+        connected ? info?.model : (unsupportedDeviceDetected ? detectedDeviceNames.joined(separator: " / ") : nil)
+    }
     var usesT4NProLayout: Bool {
         detectedSAPJoy || (Bundle.main.bundleIdentifier?.hasPrefix("com.hung.gamesir.t4npro") ?? false)
     }
     var offlineStatus: String {
         if phase == .scanning { return L10n.shared.t("Scanning HID") }
         if needsInputMonitoring { return L10n.shared.t("SAPJoy input monitoring required") }
+        if unsupportedDeviceDetected { return "已检测设备 · 待适配" }
         if detectedSAPJoy { return L10n.shared.t("SAPJoy detected") }
         return L10n.shared.t("No pad")
     }
@@ -145,6 +153,7 @@ final class AppModel: ObservableObject {
 
         let hub = HIDHub.shared
         let all = hub.devices()
+        detectedDeviceNames = Array(Set(all.compactMap { ControllerCatalog.name(for: $0) })).sorted()
         var cands = hub.candidates()
         diagnostics.append("HID 接口 \(all.count) 个，待试探 \(cands.count) 个")
         let sapJoyFamily = all.filter(\.isSAPJoyFamily)
@@ -169,14 +178,18 @@ final class AppModel: ObservableObject {
             if probe.openStatus != 0 {
                 needsInputMonitoring = needsInputMonitoring || probe.needsInputMonitoring
                 diagnostics.append("× SAPJoy 接口打开失败 · \(probe.diagnosticSummary)")
+                if probe.needsInputMonitoring {
+                    diagnostics.append("× 当前 App 无权打开手柄接口，请退出 App，在输入监控中用「−」移除旧授权，再打开当前版本重新授权")
+                }
                 await probe.close()
                 continue
             }
-            let result = await probe.readInfo()
+            let result = await probe.readInfo(timeout: d.productID == 0x103E ? 1.8 : 0.8)
+            diagnostics.append(d.productID == 0x103E ? "连接路径：2.4G 接收器，等待已配对手柄回复" : "连接路径：USB 有线直连")
             diagnostics.append("  SAPJoy HID: \(probe.diagnosticSummary)")
             if let result, let hardware = SAPJoyHardwareProfile(deviceID: result.deviceID) {
                 info = DeviceInfo(mac: result.mac, fw: result.firmware,
-                                  model: "GameSir T4N Pro", transport: d.transport)
+                                  model: hardware.displayName, transport: d.transport)
                 mappings = [:]
                 configLoaded = false
                 modeLabel = L10n.shared.t("SAPJoy onboard mapping")
@@ -219,6 +232,8 @@ final class AppModel: ObservableObject {
                 if readCount == 0 {
                     diagnostics.append("  映射读取无回包；未发送任何写入")
                 }
+                batteryPercent = result.battery <= 100 ? Int(result.battery) : nil
+                receiverConnection = d.productID == 0x103E
                 sapJoySession = probe
                 needsInputMonitoring = false
                 phase = .connected
@@ -228,6 +243,7 @@ final class AppModel: ObservableObject {
             await probe.close()
             if let result {
                 diagnostics.append(String(format: "× SAPJoy 回复型号 ID %02X，当前 App 支持 T4N Pro", result.deviceID))
+                detectedSAPJoy = false
             } else {
                 diagnostics.append("× SAPJoy 设备信息查询无回包；尚未完成握手")
             }
@@ -236,9 +252,19 @@ final class AppModel: ObservableObject {
             if sapJoyInterfaces.isEmpty {
                 diagnostics.append("× 手柄已枚举，描述符没有声明 SAPJoy 07/06 配置接口")
             }
+            if sapJoyFamily.contains(where: { $0.productID == 0x103E }) {
+                diagnostics.append("接收器已枚举但未完成手柄握手，请确认手柄已开机、配对并处于 XInput 模式后重新扫描")
+            }
             phase = .offline
             info = nil
             toast(offlineStatus)
+            return
+        }
+
+        if !detectedDeviceNames.isEmpty {
+            phase = .offline
+            info = nil
+            diagnostics.append("已检测到 Windows 设备表中的接口，配置功能待适配，可导出资料")
             return
         }
 
@@ -276,6 +302,15 @@ final class AppModel: ObservableObject {
         if !cands.isEmpty || !all.isEmpty {
             toast(L10n.shared.t("No device"))
         }
+    }
+
+    func refreshBattery() async {
+        guard connected, !sapJoyConfigBusy, let session = sapJoySession else { return }
+        sapJoyConfigBusy = true
+        defer { finishSAPJoyOperation() }
+        guard let result = await session.readInfo(), sapJoySession === session,
+              result.deviceID == sapJoyHardware?.rawValue else { return }
+        batteryPercent = result.battery <= 100 ? Int(result.battery) : nil
     }
 
     func startGamepadInput(_ handler: @escaping (GamepadSample) -> Void) -> Bool {
@@ -366,16 +401,19 @@ final class AppModel: ObservableObject {
         defer { finishSAPJoyOperation() }
         sapJoyPanelMessage = "正在写入并核对…"
         typealias Change = (block: SAPJoyPanelBlock, before: [UInt8], after: [UInt8])
+        let stripColor = SAPJoyPanelBlock.lightColor(4)
+        let reapplyStripColor = hardware == .superNova && blocks.contains(.light)
+            && sapJoyPanelDrafts[.light]?[2] != sapJoyPanelOriginals[.light]?[2]
         var changes: [Change] = []
         for block in blocks where hardware.supports(block) {
             guard let original = sapJoyPanelOriginals[block],
                   let draft = editablePanelBytes(block, sharedOption: sharedOption),
-                  original != draft else { continue }
+                  original != draft || (reapplyStripColor && block == stripColor) else { continue }
             guard block.validate(draft, against: original) else {
                 sapJoyPanelMessage = "曲线横坐标需要从小到大，起始死区须小于末端死区"
                 return
             }
-            guard let current = await session.readPanel(block), current == original else {
+            guard let current = await session.readPanel(block), block.matchesReadback(current, expected: original) else {
                 sapJoyPanelMessage = "无法确认原始参数，请重新读取后再保存"
                 return
             }
@@ -385,29 +423,50 @@ final class AppModel: ObservableObject {
 
         func restore(_ attempted: [Change], persist: Bool) async -> Bool {
             var restored = true
-            for change in attempted.reversed() {
+            let restoreChanges = attempted.reversed().filter { !reapplyStripColor || $0.block != stripColor }
+            for change in restoreChanges {
                 let current = await session.readPanel(change.block)
                 if current != change.before {
                     _ = await session.writePanel(change.block, bytes: change.before)
-                    if await session.readPanel(change.block) != change.before { restored = false }
+                    if let echo = await session.readPanel(change.block) {
+                        if !change.block.matchesReadback(echo, expected: change.before) { restored = false }
+                    } else { restored = false }
                 }
+            }
+            // Restore the strip after the mode, even if its stored HSV bytes are unchanged.
+            let stripToRestore = reapplyStripColor ? changes.first { $0.block == stripColor } : nil
+            if let strip = stripToRestore {
+                _ = await session.writePanel(strip.block, bytes: strip.before)
+                if let echo = await session.readPanel(strip.block) {
+                    if !strip.block.matchesReadback(echo, expected: strip.before) { restored = false }
+                } else { restored = false }
             }
             if persist, restored {
                 restored = await session.saveConfigPage()
             }
             if !restored {
-                for change in attempted {
-                    sapJoyPanelOriginals.removeValue(forKey: change.block)
-                    sapJoyPanelDrafts.removeValue(forKey: change.block)
+                let affected = attempted.map(\.block) + (stripToRestore.map { [$0.block] } ?? [])
+                for block in Set(affected) {
+                    sapJoyPanelOriginals.removeValue(forKey: block)
+                    sapJoyPanelDrafts.removeValue(forKey: block)
                 }
             }
             return restored
+        }
+
+        func matches(_ bytes: [UInt8], change: Change) -> Bool {
+            change.block.matchesReadback(bytes, expected: change.after)
         }
 
         var attempted: [Change] = []
         for change in changes {
             attempted.append(change)
             let accepted = await session.writePanel(change.block, bytes: change.after)
+            // The strip and mode can update each other. Read them together
+            // after all SET commands have been sent and the page is saved.
+            if hardware == .superNova && (change.block == .light || change.block == stripColor) {
+                continue
+            }
             let echo = await session.readPanel(change.block)
             guard accepted && echo == change.after else {
                 sapJoyPanelMessage = await restore(attempted, persist: false)
@@ -417,20 +476,40 @@ final class AppModel: ObservableObject {
         }
         // GameSir Connect debounces the save after completing its SET commands.
         try? await Task.sleep(nanoseconds: 500_000_000)
-        guard await session.saveConfigPage() else {
+        let saved = await session.saveConfigPage()
+        let isLightingEdit = hardware == .superNova && changes.contains {
+            $0.block == .light || $0.block == stripColor
+        }
+        if !saved && !isLightingEdit {
             sapJoyPanelMessage = await restore(attempted, persist: true)
                 ? "保存未确认，原值已恢复" : "保存未确认，请重新读取设备"
             return
         }
+
+        var readBack: [SAPJoyPanelBlock: [UInt8]] = [:]
         for change in changes {
-            guard await session.readPanel(change.block) == change.after else {
-                sapJoyPanelMessage = await restore(attempted, persist: true)
-                    ? "保存后读回不一致，原值已恢复" : "保存后读回不一致，请重新读取设备"
+            var bytes = await session.readPanel(change.block)
+            if isLightingEdit && bytes.map({ matches($0, change: change) }) != true {
+                // Some firmware replies before the new LED state is visible to GET.
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                bytes = await session.readPanel(change.block)
+            }
+            guard let bytes, matches(bytes, change: change) else {
+                let restored = await restore(attempted, persist: true)
+                let field = change.block == .light ? "灯效模式" : change.block == stripColor ? "灯条颜色" : "设置"
+                sapJoyPanelMessage = restored
+                    ? "\(field)读回不一致，原值已恢复" : "\(field)读回不一致，请重新读取设备"
                 return
             }
+            readBack[change.block] = bytes
         }
-        for change in changes { sapJoyPanelOriginals[change.block] = change.after }
-        sapJoyPanelMessage = "已保存并从手柄读回核对"
+        for (block, bytes) in readBack {
+            sapJoyPanelOriginals[block] = bytes
+            if block != .dpad || sharedOption == nil {
+                sapJoyPanelDrafts[block] = bytes
+            }
+        }
+        sapJoyPanelMessage = saved ? "已保存并从手柄读回核对" : "灯光已生效，手柄未确认保存，重连后请核对"
     }
 
     func previewSAPJoyVibration(left: Bool, right: Bool) async {
@@ -463,6 +542,8 @@ final class AppModel: ObservableObject {
         sapJoyPanelOriginals = [:]
         sapJoyPanelDrafts = [:]
         sapJoyPanelMessage = nil
+        batteryPercent = nil
+        receiverConnection = false
         sapJoyHardware = nil
         sapJoyMappings = [:]
         await oldSAPJoySession?.close()

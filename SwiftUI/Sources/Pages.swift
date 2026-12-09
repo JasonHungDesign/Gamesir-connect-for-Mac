@@ -265,6 +265,7 @@ struct DashboardPage: View {
 // MARK: - Buttons（按键映射）
 
 struct ButtonsPage: View {
+    @Environment(\.controllerArtwork) private var artwork
     @EnvironmentObject var model: AppModel
     @State private var angle: PhotoPadArt.Angle = .front
     @State private var showDetails = false
@@ -276,7 +277,7 @@ struct ButtonsPage: View {
     }
 
     private func visibleKeys(on angle: PhotoPadArt.Angle) -> Set<UInt8> {
-        Set(PhotoPadArt.scene(angle)?.parts.map(\.id) ?? [])
+        Set(artwork.scene(angle)?.parts.map(\.id) ?? [])
     }
 
     private var modifiedIDs: Set<UInt8> {

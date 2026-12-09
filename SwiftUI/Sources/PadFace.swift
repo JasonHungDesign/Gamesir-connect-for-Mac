@@ -118,6 +118,7 @@ enum PadArt {
 }
 
 struct PadMapPad: View {
+    @Environment(\.controllerArtwork) private var artwork
     let selected: UInt8
     let modified: Set<UInt8>
     let t4nPro: Bool
@@ -126,7 +127,7 @@ struct PadMapPad: View {
     @State private var hovered: UInt8?
     @State private var angle: PhotoPadArt.Angle = .front
 
-    private var photos: [PhotoPadArt.Angle] { t4nPro ? PhotoPadArt.availableAngles : [] }
+    private var photos: [PhotoPadArt.Angle] { t4nPro ? artwork.availableAngles : [] }
     private var usePhoto: Bool { photos.contains(.front) }
 
     var body: some View {
@@ -154,7 +155,7 @@ struct PadMapPad: View {
             let size = PadArt.canvasSize
             let scale = min(geo.size.width / size.width, geo.size.height / size.height)
             let active = hovered ?? selected
-            let spots = usePhoto ? PhotoPadArt.frontSpots : PadArt.spots
+            let spots = usePhoto ? artwork.frontSpots : PadArt.spots
             let backKeys = t4nPro ? PadArt.t4nProBackKeys : PadArt.legacyBackKeys
 
             ZStack {
@@ -231,7 +232,7 @@ struct PadMapPad: View {
                                            lineWidth: isSelected ? 1.5 : 1))
                 .overlay {
                     if usePhoto && (isSelected || isHovered) {
-                        PhotoPadArt.highlight(spot.id, on: .front, color: isSelected ? P.accent : .white)
+                        artwork.highlight(spot.id, on: .front, color: isSelected ? P.accent : .white)
                     }
                 }
                 .contentShape(spot.shape)
@@ -239,6 +240,7 @@ struct PadMapPad: View {
         }
         .buttonStyle(.plain)
         .accessibilityHidden(true) // The corresponding labelled button is the keyboard/VoiceOver target.
+        .modifier(ClickablePadCursor())
         .onHover { updateHover(spot.id, inside: $0) }
         .position(center(of: spot, scale: scale))
     }
@@ -268,6 +270,7 @@ struct PadMapPad: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(t4nPro && PadArt.t4nProBackKeys.contains(id) ? label : PadKey.label(id))
+        .modifier(ClickablePadCursor())
         .onHover { updateHover(id, inside: $0) }
     }
 

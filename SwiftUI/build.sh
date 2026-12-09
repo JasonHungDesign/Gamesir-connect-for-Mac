@@ -80,11 +80,13 @@ cp "$PLIST" "$BUILT_APP/Contents/Info.plist"
 cp "$ICNS" "$BUILT_APP/Contents/Resources/AppIcon.icns"
 cp Resources/pad_cover.png "$BUILT_APP/Contents/Resources/pad_cover.png"
 cp Resources/driver_l10n.json "$BUILT_APP/Contents/Resources/driver_l10n.json"
+cp Resources/controller-identities.json "$BUILT_APP/Contents/Resources/controller-identities.json"
 DEVELOPER_DIR="${SDK%/Platforms/*}" xcrun actool --compile "$BUILT_APP/Contents/Resources" \
     --platform macosx --minimum-deployment-target 13.0 Resources/Brand.xcassets
-if [[ -d Resources/SuperNovaArt ]]; then
-    ditto Resources/SuperNovaArt "$BUILT_APP/Contents/Resources/SuperNovaArt"
-fi
+for artwork in Resources/*Art; do
+    [[ -f "$artwork/parts.json" ]] || continue
+    ditto "$artwork" "$BUILT_APP/Contents/Resources/${artwork##*/}"
+done
 printf 'APPL????' > "$BUILT_APP/Contents/PkgInfo"
 
 "$SWIFTC" -parse-as-library -disable-sandbox -swift-version 5 -O \

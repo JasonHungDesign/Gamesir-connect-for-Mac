@@ -1,11 +1,22 @@
 import SwiftUI
 
-enum SAPJoyHardwareProfile {
-    case superNova
+enum SAPJoyHardwareProfile: UInt8, CaseIterable {
+    case superNova = 3
 
     init?(deviceID: UInt8) {
-        guard deviceID == 3 else { return nil }
-        self = .superNova
+        self.init(rawValue: deviceID)
+    }
+
+    var displayName: String {
+        switch self {
+        case .superNova: return "Super Nova"
+        }
+    }
+
+    var artworkFolder: String {
+        switch self {
+        case .superNova: return "SuperNovaArt"
+        }
     }
 
     var lightingBlocks: [SAPJoyPanelBlock] {
@@ -61,6 +72,16 @@ enum SAPJoyPanelBlock: Hashable {
         case let .direction(key): return bytes[0] == 0 && bytes[6] == key
         default: return true
         }
+    }
+
+    func matchesReadback(_ bytes: [UInt8], expected: [UInt8]) -> Bool {
+        guard accepts(bytes), accepts(expected) else { return false }
+        guard self == .lightColor(4) else { return bytes == expected }
+        // Super Nova uses the first HSV entry. The firmware quantizes hue,
+        // and a read after SET can differ by one 8-bit step, including wrap.
+        let hueDelta = abs(Int(bytes[1]) - Int(expected[1]))
+        return bytes[0] == expected[0] && min(hueDelta, 256 - hueDelta) <= 1
+            && bytes[2] == expected[2] && bytes[3] == expected[3]
     }
 
     var pointsOffset: Int? {
@@ -387,6 +408,9 @@ struct SAPJoySettingsPage: View {
                         .disabled(model.sapJoyConfigBusy || blocks.isEmpty)
                     panelActions
                 }
+                if let message = model.sapJoyPanelMessage {
+                    Text(message).font(.caption).foregroundStyle(P.text2)
+                }
             }
         }
         .help(model.sapJoyPanelMessage ?? (blocks.isEmpty ? model.offlineStatus : ""))
@@ -468,7 +492,7 @@ struct SAPJoySettingsPage: View {
         case .lights:
             let effect = model.sapJoyPanelDrafts[.light]?[2]
             Picker("灯效", selection: Binding(
-                get: { effect.map(Int.init) ?? -1 },
+                get: { (model.sapJoyPanelDrafts[.light]?[2]).map(Int.init) ?? -1 },
                 set: { model.editSAPJoyPanel(.light, offset: 2, value: $0) }
             )) {
                 ForEach(SuperNovaLightEffect.allCases, id: \.rawValue) { item in

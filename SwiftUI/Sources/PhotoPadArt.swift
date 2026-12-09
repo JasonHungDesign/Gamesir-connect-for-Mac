@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum PhotoPadArt {
+struct PhotoPadArt {
     enum Angle: String, CaseIterable, Identifiable {
         case front, oblique, top, rear
 
@@ -60,38 +60,48 @@ enum PhotoPadArt {
         }
     }
 
-    private static let folder = [
-        Bundle.main.resourceURL?.appendingPathComponent("SuperNovaArt", isDirectory: true),
-        URL(fileURLWithPath: "Resources/SuperNovaArt", isDirectory: true),
-        URL(fileURLWithPath: "SwiftUI/Resources/SuperNovaArt", isDirectory: true)
-    ].compactMap { $0 }.first {
-        FileManager.default.fileExists(atPath: $0.appendingPathComponent("parts.json").path)
+    private static let collections = Dictionary(uniqueKeysWithValues:
+        SAPJoyHardwareProfile.allCases.map { ($0, PhotoPadArt(folderName: $0.artworkFolder)) })
+
+    static func artwork(for profile: SAPJoyHardwareProfile) -> PhotoPadArt {
+        collections[profile] ?? PhotoPadArt(folderName: profile.artworkFolder)
     }
 
-    private static let scenes: [String: Scene] = {
-        guard let folder, let data = try? Data(contentsOf: folder.appendingPathComponent("parts.json")) else { return [:] }
-        return (try? JSONDecoder().decode([String: Scene].self, from: data)) ?? [:]
-    }()
+    private let scenes: [String: Scene]
+    private let images: [String: NSImage]
 
-    private static let images: [String: NSImage] = {
-        guard let folder,
-              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        else { return [:] }
-        var result: [String: NSImage] = [:]
-        for file in files where file.pathExtension == "png" {
-            result[file.deletingPathExtension().lastPathComponent] = NSImage(contentsOf: file)
+    private init(folderName: String) {
+        let folder = [
+            Bundle.main.resourceURL?.appendingPathComponent(folderName, isDirectory: true),
+            URL(fileURLWithPath: "Resources/\(folderName)", isDirectory: true),
+            URL(fileURLWithPath: "SwiftUI/Resources/\(folderName)", isDirectory: true)
+        ].compactMap { $0 }.first {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("parts.json").path)
         }
-        return result
-    }()
 
-    static func image(_ key: String) -> NSImage? { images[key] }
-    static func scene(_ angle: Angle) -> Scene? { scenes[angle.rawValue] }
+        guard let folder else {
+            scenes = [:]
+            images = [:]
+            return
+        }
+        let data = try? Data(contentsOf: folder.appendingPathComponent("parts.json"))
+        scenes = data.flatMap { try? JSONDecoder().decode([String: Scene].self, from: $0) } ?? [:]
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var loadedImages: [String: NSImage] = [:]
+        for file in files where file.pathExtension == "png" {
+            loadedImages[file.deletingPathExtension().lastPathComponent] = NSImage(contentsOf: file)
+        }
+        images = loadedImages
+    }
 
-    static var availableAngles: [Angle] {
+    func image(_ key: String) -> NSImage? { images[key] }
+    func scene(_ angle: Angle) -> Scene? { scenes[angle.rawValue] }
+
+    var availableAngles: [Angle] {
         Angle.allCases.filter { scene($0) != nil && image($0.rawValue) != nil }
     }
 
-    static let frontSpots: [PadArt.Spot] = {
+    var frontSpots: [PadArt.Spot] {
         guard image("front") != nil, let front = scene(.front) else { return PadArt.spots }
         let size = CGSize(width: PadArt.imageW, height: PadArt.imageH)
         return PadArt.spots.map { previous in
@@ -101,9 +111,9 @@ enum PhotoPadArt {
                                width: rect.width, height: rect.height, shape: part.hitShape,
                                labelCenter: previous.labelCenter)
         }
-    }()
+    }
 
-    static func highlight(_ id: UInt8, on angle: Angle, color: Color,
+    func highlight(_ id: UInt8, on angle: Angle, color: Color,
                           fallbackShape: AnyShape = AnyShape(RoundedRectangle(cornerRadius: 6))) -> some View {
         GeometryReader { geo in
             if let mask = image("\(angle.rawValue)-\(id)") {
@@ -123,7 +133,19 @@ enum PhotoPadArt {
     }
 }
 
+private struct ControllerArtworkKey: EnvironmentKey {
+    static var defaultValue: PhotoPadArt { PhotoPadArt.artwork(for: .superNova) }
+}
+
+extension EnvironmentValues {
+    var controllerArtwork: PhotoPadArt {
+        get { self[ControllerArtworkKey.self] }
+        set { self[ControllerArtworkKey.self] = newValue }
+    }
+}
+
 struct PhotoPadAngle: View {
+    @Environment(\.controllerArtwork) private var artwork
     let angle: PhotoPadArt.Angle
     var active: Set<UInt8> = []
     var sample: GamepadSample? = nil
@@ -134,7 +156,7 @@ struct PhotoPadAngle: View {
 
     var body: some View {
         GeometryReader { geo in
-            if let image = PhotoPadArt.image(angle.rawValue), let scene = PhotoPadArt.scene(angle) {
+            if let image = artwork.image(angle.rawValue), let scene = artwork.scene(angle) {
                 let scale = min(geo.size.width / scene.width, geo.size.height / scene.height)
                 let size = CGSize(width: scene.width * scale, height: scene.height * scale)
                 ZStack(alignment: .topLeading) {
@@ -149,7 +171,7 @@ struct PhotoPadAngle: View {
                         let rect = scene.bounds(for: part, in: size)
                         ZStack {
                             if isHighlighted(part.id) {
-                                PhotoPadArt.highlight(part.id, on: angle, color: highlightColor,
+                                artwork.highlight(part.id, on: angle, color: highlightColor,
                                                       fallbackShape: part.hitShape)
                             }
                             if let onSelect, PadKey.byID[part.id] != nil, selectableKeys?.contains(part.id) ?? true {
@@ -159,6 +181,7 @@ struct PhotoPadAngle: View {
                                     part.hitShape.fill(.clear).contentShape(part.hitShape)
                                 }
                                 .buttonStyle(.plain)
+                                .modifier(ClickablePadCursor())
                                 .accessibilityLabel(part.label)
                                 .help(part.label)
                             }
@@ -186,7 +209,7 @@ struct PhotoPadAngle: View {
     private func lighting(_ color: Color, size: CGSize) -> some View {
         if angle == .front {
             ForEach(["strip-left", "strip-right"], id: \.self) { key in
-                if let mask = PhotoPadArt.image(key) {
+                if let mask = artwork.image(key) {
                     color.mask(Image(nsImage: mask).resizable().interpolation(.high))
                         .shadow(color: color.opacity(0.38), radius: 3)
                 }
@@ -214,5 +237,27 @@ struct PhotoPadAngle: View {
         if id == 5 { return (sample?.lt ?? 0) > 0.08 }
         if id == 8 { return (sample?.rt ?? 0) > 0.08 }
         return false
+    }
+}
+
+
+struct ClickablePadCursor: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var cursorPushed = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in update(inside && isEnabled) }
+            .onChange(of: isEnabled) { enabled in
+                if !enabled { update(false) }
+            }
+            .onDisappear { update(false) }
+    }
+
+    private func update(_ active: Bool) {
+        guard active != cursorPushed else { return }
+        if active { NSCursor.pointingHand.push() }
+        else { NSCursor.pop() }
+        cursorPushed = active
     }
 }
