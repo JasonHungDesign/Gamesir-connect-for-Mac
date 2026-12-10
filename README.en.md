@@ -1,0 +1,104 @@
+# GameSir Connect for macOS
+
+[简体中文](README.md) · English
+
+## Asset and intellectual property notice
+
+This is an independently maintained, unofficial macOS project. The GameSir branding, application icon, controller images, and localized text used in this project and its installation packages were obtained from the Windows GameSir Connect application package. All related trademarks, copyrights, and other rights belong to GameSir or the respective rights holders. Use of these assets does not imply authorization or endorsement by GameSir.
+
+GameSir retains the final right of interpretation regarding the use of its branding and assets and may request their removal from this project. GameSir or another relevant rights holder may contact the repository maintainer with concerns about asset use. Upon receiving a removal request from a rights holder, the maintainer will promptly remove the relevant assets and withdraw installation packages containing them from distribution channels controlled by this project.
+
+## Downloads and release notes
+
+The current version is **v1.0.1**, for Apple silicon Macs.
+
+[Download the latest release and read release notes](https://github.com/JasonHungDesign/gamesir-mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/gamesir-mac/releases) · [v1.0.1 release notes in the repository](releases/v1.0.1.md)
+
+## Supported controllers
+
+I currently own and use only a Super Nova, so this is the only controller adapted and tested on physical hardware for this version.
+
+| Controller | Support |
+| --- | --- |
+| GameSir Super Nova | USB wired support. Configuration reads through the original 2.4 GHz receiver have been confirmed. Receiver writes and persistent saving require further validation |
+| All controllers other than Super Nova | Unsupported |
+
+Connect the controller using a USB data cable and switch it to **XInput mode** according to its manual before connecting to this app. Follow the instructions for your specific model. Configuration features currently support only Super Nova.
+
+When using the original Super Nova receiver, both **XInput mode** and the **configuration PID mode** are required. Hold M + Home for about 3 seconds to switch the PID until the receiver appears as `3537:103E / GameSir-Dongle`. The app accesses the onboard configuration interface through this identity. Once the receiver uses this identity, switching the PID each time you reopen the app is unnecessary.
+
+### Reauthorize Input Monitoring after rebuilding or upgrading
+
+Current builds use an ad hoc signature. After rebuilding the app or upgrading through a DMG, grant Input Monitoring permission again so the app can connect to the controller.
+
+1. Quit the old GameSir Connect. Before replacing the app, open **System Settings → Privacy & Security → Input Monitoring**, select the old GameSir Connect entry, and click **−** to remove the entire entry.
+2. Replace the old app with the rebuilt app or the app from the new DMG, then open it.
+3. When prompted, add and enable Input Monitoring permission for the new app. The app can then recognize the Super Nova connected over USB in XInput mode.
+
+## Help expand controller support
+
+If you use another GameSir controller, you can help expand the support list by downloading a build with the diagnostic export tool and submitting device information. The tool is available in the app's diagnostics window.
+
+1. Download and install a build containing the export tool. Follow your controller's manual to select XInput mode, then connect it with a USB data cable.
+2. Open the diagnostics window, select **Export adaptation data** (`导出适配资料`), choose the corresponding GameSir HID interface, and save the JSON file. A controller may expose several interfaces. Export each one separately.
+3. Review the files and add the controller model, firmware version, connection mode, and features you would like supported.
+4. [Open an issue](https://github.com/JasonHungDesign/gamesir-mac/issues/new) in this repository and attach the exported JSON files and your notes.
+
+The export includes VID/PID, report descriptors, report lengths, and transport information. The tool reads interface descriptions. The file excludes device serial numbers, MAC addresses, and live input recordings. You can try exporting interface information even when configuration features for your model are unsupported. The maintainer will use these details to investigate the protocol, and users with the corresponding hardware will still need to help verify the implementation.
+
+The v1.0.1 DMG includes the export tool and is available through the download link above.
+
+## Development dependencies
+
+| Purpose | Dependencies |
+| --- | --- |
+| Running or building the native app | An Apple silicon Mac. The current build targets arm64 and macOS 13.0 |
+| Swift compilation and resource packaging | Full Xcode installed at `/Applications/Xcode.app` or `/Applications/Xcode-beta.app`. Build with an SDK supporting the macOS 26 APIs. Liquid Glass is enabled on macOS 26 |
+| Native frameworks | SwiftUI, AppKit, IOKit HID, GameController, CoreGraphics, Combine, and Foundation, provided by the Apple SDK. The native app has no third-party package dependencies |
+| Optional command-line diagnostics | Python 3 and `hidapi`, installed with `python3 -m pip install hidapi`, preferably in a virtual environment. Building and running the native app requires no Python installation |
+
+## Development workflow
+
+1. Fork and clone the repository, then create a development branch from `main`.
+2. Build and run from the repository root.
+
+   ```bash
+   bash SwiftUI/build.sh
+   open "SwiftUI/build/GameSir Connect.app"
+   ```
+
+3. After making changes, run the following commands. The self-test covers protocol frame encoding and decoding, along with HID enumeration. Probe output helps inspect physical device interfaces.
+
+   ```bash
+   bash SwiftUI/build.sh --selftest
+   bash SwiftUI/build.sh --probe
+   ```
+
+4. Verify changes on physical hardware and submit a pull request targeting `main`. Document protocol fields and confirmed device behavior in [PROTOCOL.md](PROTOCOL.md).
+
+## Adding support for another controller
+
+1. **Identify the device.** Record the exact model, firmware version, transport and mode, USB VID/PID, HID usage page, report IDs, and report lengths. Confirm the interface and protocol through read-only queries before testing writes. Document Bluetooth, receiver, and wired USB connections separately.
+2. **Implement features.** Device discovery and protocol code are in [HID.swift](SwiftUI/Sources/HID.swift) and [Protocol.swift](SwiftUI/Sources/Protocol.swift). Integrate read/write state in [AppModel.swift](SwiftUI/Sources/AppModel.swift). Confirm the connection and reads first, then enable settings as they are verified. Compare readback after writes. Settings claimed to persist on the controller also need testing after disconnecting and reconnecting.
+3. **Integrate the interface.** Reuse the controller views and input test page. Check that image hotspots and selection highlights match the physical controls. Describe support according to the features and connection methods tested on actual hardware.
+
+For models using the same SAPJoy configuration protocol, register the device ID returned by the handshake, display name, artwork directory, and verified features in [SAPJoyHardwareProfile](SwiftUI/Sources/SAPJoyPanels.swift). Place artwork in `SwiftUI/Resources/ModelArt/`, including `parts.json`. The build script packages these directories. After the model is confirmed, the app selects its artwork and status-bar name. VID/PID values filter candidate HID interfaces. Models sharing a receiver must be distinguished through device-information replies. Models using a different protocol also need their own verified configuration transport.
+
+### What to include in a pull request
+
+| Item | Required information |
+| --- | --- |
+| Device and features | Controller model, firmware, macOS version, tested connection modes and features, and features awaiting verification |
+| Protocol changes | VID/PID, HID interface, report format, field definitions, and diagnostic output with device serial numbers and other personal information removed |
+| Hardware verification | Test steps and results. Include readback before and after device writes, and disconnect/reconnect results for persistent settings |
+| Artwork | Transparent-background PNGs for front and rear views. Include oblique or top-view PNGs when used by the new interface, plus screenshots of the resulting UI |
+| Hotspots and highlights | Parts and `parts.json` aligned to the base image, including canvas dimensions, button IDs, positions, and shapes. Include highlight layers and lighting masks where used by the model. See the [existing Super Nova artwork](SwiftUI/Resources/SuperNovaArt) |
+| Asset sources | State the source and redistribution permission for new assets. Credit the author of original artwork and provide authorization details for third-party assets |
+
+## Preregistered device identities
+
+The app includes 49 configuration-mode records covering 38 VID/PID pairs extracted from the device table in the Windows GameSir Connect package analyzed for this project. They are stored in `SwiftUI/Resources/controller-identities.json`. Records include model, VID/PID, HID usage page, connection mode, and device type ID. The resource also records the source file's SHA-256.
+
+When an unsupported model is enumerated, the app shows a detected-but-awaiting-support status, an invitation to contribute diagnostic data, and an export entry point. Exports include candidate models to help with issue reports. Configuration features remain gated by verified protocols and device handshakes.
+
+Color variants or different models may share a VID/PID, so the app displays candidate names until the model is confirmed. Entries providing only firmware-update information in the Windows package have no invented configuration-interface IDs. A generic Xbox or DS4 identity alone cannot establish the controller model. These records reflect the analyzed package and can be updated as Windows releases change.
