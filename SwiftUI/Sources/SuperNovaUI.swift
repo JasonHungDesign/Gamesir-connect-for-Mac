@@ -300,6 +300,7 @@ struct SuperNovaConnectionStatus: View {
                 .frame(width: 7, height: 7).accessibilityHidden(true)
             Text(model.connected
                  ? (model.receiverConnection ? "2.4G 已连接" : model.info?.transport == "Bluetooth" ? "蓝牙已连接" : "USB 已连接")
+                 : model.receiverInXInputMode ? "XInput 模式 · 再按 M＋Home 切回"
                  : model.unsupportedDeviceDetected ? "已检测 · 待适配" : model.statusText)
         }
     }
@@ -398,18 +399,7 @@ private struct SuperNovaConnectionGuide: View {
                 .stroke(edge.opacity(0.34), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
                 .blur(radius: 11)
                 .accessibilityHidden(true)
-            Text(model.unsupportedDeviceDetected ? """
-                 已检测到手柄接口
-                 此型号的配置功能尚未适配
-                 请使用「导出适配资料」工具提交设备信息
-                 帮助我们加快适配并补全手柄支持列表
-                 """ : """
-                 当前配置功能仅适配超新星
-                 有线连接请按说明书切换到 XInput 模式
-                 接收器连接须切换到 XInput 模式和配置 PID 模式
-                 超新星按住 M＋Home 约 3 秒切换 PID
-                 请为 GameSir Connect 开启输入监控权限
-                 """)
+            Text(model.connectionNotice)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Color(hex: 0xE5EFFF))
                 .multilineTextAlignment(.center)

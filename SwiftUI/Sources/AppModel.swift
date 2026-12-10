@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var detectedDeviceNames: [String] = []
+    /// 接收器停在 XInput 模式（伪装成 045E:028E）。只能识别，无法读写配置。
+    @Published private(set) var receiverInXInputMode = false
     @Published private(set) var batteryPercent: Int?
     @Published private(set) var receiverConnection = false
     @Published private(set) var info: DeviceInfo?
@@ -71,6 +73,7 @@ final class AppModel: ObservableObject {
     var offlineStatus: String {
         if phase == .scanning { return L10n.shared.t("Scanning HID") }
         if needsInputMonitoring { return L10n.shared.t("SAPJoy input monitoring required") }
+        if receiverInXInputMode { return L10n.shared.t("XInput mode notice") }
         if unsupportedDeviceDetected { return "已检测设备 · 待适配" }
         if detectedSAPJoy { return L10n.shared.t("SAPJoy detected") }
         return L10n.shared.t("No pad")
@@ -79,8 +82,26 @@ final class AppModel: ObservableObject {
         switch phase {
         case .connected: return info?.transport == "Bluetooth" ? "蓝牙已连接" : "有线已连接"
         case .scanning:  return "扫描中…"
-        default:         return "未连接"
+        default:         return offlineStatus
         }
+    }
+
+    /// 未连接时中间区显示的多行说明。
+    var connectionNotice: String {
+        if unsupportedDeviceDetected {
+            return """
+            已检测到手柄接口
+            此型号的配置功能尚未适配
+            请使用「导出适配资料」工具提交设备信息
+            帮助我们加快适配并补全手柄支持列表
+            """
+        }
+        return """
+        当前配置功能仅适配超新星
+        请用 USB 数据线连接手柄
+        并在手柄上切换到 Xbox 模式
+        若仍未连接，请为 GameSir Connect 开启输入监控权限
+        """
     }
 
     var storedMapping: KeyMapping { mappings[selected] ?? .blank(selected) }
@@ -153,16 +174,22 @@ final class AppModel: ObservableObject {
 
         let hub = HIDHub.shared
         let all = hub.devices()
+        receiverInXInputMode = all.contains(where: \.isXbox360Persona)
         detectedDeviceNames = Array(Set(all.compactMap { ControllerCatalog.name(for: $0) })).sorted()
         var cands = hub.candidates()
         diagnostics.append("HID 接口 \(all.count) 个，待试探 \(cands.count) 个")
         let sapJoyFamily = all.filter(\.isSAPJoyFamily)
         let sapJoyInterfaces = sapJoyFamily.filter(\.hasSAPJoyConfigReports)
         detectedSAPJoy = !sapJoyFamily.isEmpty
+        if receiverInXInputMode {
+            diagnostics.append("·  接收器处于 XInput 身份 045E:028E：HID 输出只接受 8 字节震动报告，厂商报告被系统驱动拒绝")
+            diagnostics.append("   配置读写需接收器处于 3537:103E：再按一次 M＋Home 即可切回，切回后会自动重连")
+        }
         for d in all {
             let reason = d.isSAPJoyFamily ? nil : hub.rejectReason(d)
             let familyNote = d.isSAPJoyFamily ? "   ← SAPJoy USB"
-                : (d.isDS4Persona ? "   ← DS4 游戏身份：跳过通用 C3 探测" : "")
+                : (d.isDS4Persona ? "   ← DS4 游戏身份：跳过通用 C3 探测"
+                    : (d.isXbox360Persona ? "   ← 接收器 XInput 身份：无配置通道，跳过 C3 探测" : ""))
             diagnostics.append((reason == nil ? "·  " : "×  ") + d.summaryLine
                 + (reason.map { "   ← \($0)" } ?? "") + familyNote)
         }

@@ -115,6 +115,8 @@ final class L10n: ObservableObject {
         "Live apply": ["zh": "改动即时写入手柄", "en": "Changes apply instantly"],
         "Scanning HID": ["zh": "正在扫描 HID 接口…", "en": "Scanning HID interfaces…"],
         "SAPJoy detected": ["zh": "已检测到手柄 · 等待配置连接", "en": "Controller detected · configuration offline"],
+        "XInput mode notice": ["zh": "接收器在 XInput 模式 · 再按一次 M＋Home 切回配置模式",
+                               "en": "Receiver in XInput mode · press M + Home again to switch back to config mode"],
         "SAPJoy input monitoring required": ["zh": "已检测到手柄 · 需要输入监控权限", "en": "Controller detected · Input Monitoring required"],
         "No pad": ["zh": "未连接手柄 · 改动只留在界面", "en": "No pad connected · changes stay in the UI"],
         "Connected short": ["zh": "已连接", "en": "Connected"],

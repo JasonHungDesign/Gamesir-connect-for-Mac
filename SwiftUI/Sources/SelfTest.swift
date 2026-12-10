@@ -18,6 +18,10 @@ enum SelfTest {
             for d in all {
                 print((d.plausible ? "· " : "× ") + d.summaryLine)
             }
+            if all.contains(where: \.isXbox360Persona) {
+                print("\n·  接收器处于 XInput 身份 045E:028E：HID 输出只接受 8 字节震动报告，厂商报告被系统驱动拒绝")
+                print("   配置读写需接收器处于 3537:103E：再按一次 M＋Home 切回，切回后会自动重连")
+            }
 
             let cands = HIDHub.shared.candidates()
             print("\n候选(非 Apple / 非键鼠) \(cands.count) 个")

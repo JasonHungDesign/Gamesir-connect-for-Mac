@@ -10,9 +10,9 @@ GameSir retains the final right of interpretation regarding the use of its brand
 
 ## Downloads and release notes
 
-The current version is **v1.0.1**, for Apple silicon Macs.
+The current version is **v1.0.2**, for Apple silicon Macs.
 
-[Download the latest release and read release notes](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [v1.0.1 release notes in the repository](releases/v1.0.1.md)
+[Download the latest release and read release notes](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [v1.0.2 release notes in the repository](releases/v1.0.2.md)
 
 ## Supported controllers
 
@@ -20,13 +20,11 @@ I currently own and use only a Super Nova, so this is the controller tested on m
 
 | Controller | Support |
 | --- | --- |
-| GameSir Super Nova | USB wired support. Configuration reads through the original 2.4 GHz receiver have been confirmed. Receiver writes and persistent saving require further validation |
+| GameSir Super Nova | USB wired support (Xbox mode). Configuration reads and button-mapping writes verified on hardware |
 | GameSir Nova Lite (`3537:1040`) | Registered from a user-provided HID dump. Wired USB configuration uses usage page `0xFF7A`, interface 2, 64-byte input/output reports and no report ID, through the C3 protocol path. Configuration reads and writes await hardware verification |
 | Other unregistered models | Unsupported |
 
-Connect the controller using a USB data cable and switch it to **XInput mode** according to its manual before connecting to this app. Follow the instructions for your specific model. Configuration features currently support only Super Nova.
-
-When using the original Super Nova receiver, both **XInput mode** and the **configuration PID mode** are required. Hold M + Home for about 3 seconds to switch the PID until the receiver appears as `3537:103E / GameSir-Dongle`. The app accesses the onboard configuration interface through this identity. Once the receiver uses this identity, switching the PID each time you reopen the app is unnecessary.
+Connect the controller with a USB data cable and switch it to **Xbox mode** as described in its manual. In wired Xbox mode the Super Nova identifies as `3537:100E`, which exposes the vendor configuration channel, so the app can read and write onboard configuration directly. Follow the manual for the exact switching steps. Configuration features currently support only Super Nova.
 
 ### Reauthorize Input Monitoring after rebuilding or upgrading
 
@@ -34,20 +32,20 @@ Current builds use an ad hoc signature. After rebuilding the app or upgrading th
 
 1. Quit the old GameSir Connect. Before replacing the app, open **System Settings → Privacy & Security → Input Monitoring**, select the old GameSir Connect entry, and click **−** to remove the entire entry.
 2. Replace the old app with the rebuilt app or the app from the new DMG, then open it.
-3. When prompted, add and enable Input Monitoring permission for the new app. The app can then recognize the Super Nova connected over USB in XInput mode.
+3. When prompted, add and enable Input Monitoring permission for the new app. The app can then recognize the Super Nova connected over USB in Xbox mode.
 
 ## Help expand controller support
 
 If you use another GameSir controller, you can help expand the support list by downloading a build with the diagnostic export tool and submitting device information. The tool is available in the app's diagnostics window.
 
-1. Download and install a build containing the export tool. Follow your controller's manual to select XInput mode, then connect it with a USB data cable.
+1. Download and install a build containing the export tool. Follow your controller's manual to select Xbox mode, then connect it with a USB data cable.
 2. Open the diagnostics window, select **Export adaptation data** (`导出适配资料`), choose the corresponding GameSir HID interface, and save the JSON file. A controller may expose several interfaces. Export each one separately.
 3. Review the files and add the controller model, firmware version, connection mode, and features you would like supported.
 4. [Open an issue](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new) in this repository and attach the exported JSON files and your notes.
 
 The export includes VID/PID, report descriptors, report lengths, and transport information. The tool reads interface descriptions. The file excludes device serial numbers, MAC addresses, and live input recordings. You can try exporting interface information even when configuration features for your model are unsupported. The maintainer will use these details to investigate the protocol, and users with the corresponding hardware will still need to help verify the implementation.
 
-The v1.0.1 DMG includes the export tool and is available through the download link above.
+The v1.0.2 DMG includes the export tool and is available through the download link above.
 
 ## Development dependencies
 
@@ -79,11 +77,11 @@ The v1.0.1 DMG includes the export tool and is available through the download li
 
 ## Adding support for another controller
 
-1. **Identify the device.** Record the exact model, firmware version, transport and mode, USB VID/PID, HID usage page, report IDs, and report lengths. Confirm the interface and protocol through read-only queries before testing writes. Document Bluetooth, receiver, and wired USB connections separately.
+1. **Identify the device.** Record the exact model, firmware version, transport and mode, USB VID/PID, HID usage page, report IDs, and report lengths. Confirm the interface and protocol through read-only queries before testing writes. Document Bluetooth and wired USB connections separately.
 2. **Implement features.** Device discovery and protocol code are in [HID.swift](SwiftUI/Sources/HID.swift) and [Protocol.swift](SwiftUI/Sources/Protocol.swift). Integrate read/write state in [AppModel.swift](SwiftUI/Sources/AppModel.swift). Confirm the connection and reads first, then enable settings as they are verified. Compare readback after writes. Settings claimed to persist on the controller also need testing after disconnecting and reconnecting.
 3. **Integrate the interface.** Reuse the controller views and input test page. Check that image hotspots and selection highlights match the physical controls. Describe support according to the features and connection methods tested on actual hardware.
 
-For models using the same SAPJoy configuration protocol, register the device ID returned by the handshake, display name, artwork directory, and verified features in [SAPJoyHardwareProfile](SwiftUI/Sources/SAPJoyPanels.swift). Place artwork in `SwiftUI/Resources/ModelArt/`, including `parts.json`. The build script packages these directories. After the model is confirmed, the app selects its artwork and status-bar name. VID/PID values filter candidate HID interfaces. Models sharing a receiver must be distinguished through device-information replies. Models using a different protocol also need their own verified configuration transport.
+For models using the same SAPJoy configuration protocol, register the device ID returned by the handshake, display name, artwork directory, and verified features in [SAPJoyHardwareProfile](SwiftUI/Sources/SAPJoyPanels.swift). Place artwork in `SwiftUI/Resources/ModelArt/`, including `parts.json`. The build script packages these directories. After the model is confirmed, the app selects its artwork and status-bar name. VID/PID values filter candidate HID interfaces. Models sharing the same VID/PID must be distinguished through device-information replies. Models using a different protocol also need their own verified configuration transport.
 
 ### What to include in a pull request
 

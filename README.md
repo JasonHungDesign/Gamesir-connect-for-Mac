@@ -10,9 +10,9 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 ## 下载与更新记录
 
-当前版本为 **v1.0.1**，适用于 Apple 芯片 Mac。
+当前版本为 **v1.0.2**，适用于 Apple 芯片 Mac。
 
-[下载最新版与查看更新说明](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [查看历史版本](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [仓库内的 v1.0.1 更新说明](releases/v1.0.1.md)
+[下载最新版与查看更新说明](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [查看历史版本](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [仓库内的 v1.0.2 更新说明](releases/v1.0.2.md)
 
 ## 手柄支持列表
 
@@ -20,13 +20,11 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 | 手柄 | 支持状态 |
 | --- | --- |
-| GameSir 超新星（Super Nova） | 支持 USB 有线连接，2.4G 原装接收器配置连接已读通，写入及持久保存待验证 |
+| GameSir 超新星（Super Nova） | 支持 USB 有线连接（Xbox 模式），配置读取与按键映射改写已完成实机验证 |
 | GameSir 启明星1（Nova Lite，`3537:1040`） | 已登记设备表，有线 USB 配置接口为 `usagePage 0xFF7A`（interface 2，IN/OUT 各 64 字节，无 report ID），走 C3 协议通道；读取与写入待实机验证 |
 | 其他未登记型号 | 不支持 |
 
-请通过 USB 数据线连接手柄，并按照对应型号说明书的要求切换到 **XInput 模式**，再连接本 App。具体切换操作以该型号说明书为准。当前配置功能仅超新星完成实机验证。
-
-超新星使用原装接收器连接时，需要同时满足 **XInput 模式**和**配置 PID 模式**。按住 M＋Home 约 3 秒切换 PID，直到接收器以 `3537:103E / GameSir-Dongle` 身份出现。当前 App 通过该身份访问机内配置接口。已处于此身份时，无需每次重新打开 App 都切换 PID。
+请通过 USB 数据线连接手柄，并按对应型号说明书的要求切换到 **Xbox 模式**。有线 Xbox 模式下超新星的设备身份为 `3537:100E`，带厂商配置通道，App 可以直接读取和改写机内配置。具体切换操作以该型号说明书为准。当前配置功能仅超新星完成实机验证。
 
 ### 重新编译或升级后重新授权输入监控
 
@@ -34,20 +32,20 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 1. 退出旧版 GameSir Connect。在替换 App 前，打开「系统设置 → 隐私与安全性 → 输入监控」，选中旧的 GameSir Connect 条目，点击「−」移除整条授权记录。
 2. 用重新编译或从新版 DMG 取出的 App 替换旧版，然后打开新版 GameSir Connect。
-3. 出现授权提示后，按提示为新版 App 添加并启用「输入监控」权限。授权后，App 就能识别已通过 USB 连接、处于 XInput 模式的超新星手柄。
+3. 出现授权提示后，按提示为新版 App 添加并启用「输入监控」权限。授权后，App 就能识别已通过 USB 连接、处于 Xbox 模式的超新星手柄。
 
 ## 帮助补全手柄支持列表
 
 欢迎使用其他型号 GameSir 手柄的用户下载带有「导出适配资料」功能的 App，提交设备信息，帮助我们补全手柄支持列表。导出工具集成在 App 的诊断窗口中。
 
-1. 下载并安装包含导出工具的版本，按照手柄说明书切换到 XInput 模式，通过 USB 数据线连接。
+1. 下载并安装包含导出工具的版本，按照手柄说明书切换到 Xbox 模式，通过 USB 数据线连接。
 2. 打开诊断窗口，选择「导出适配资料」，再选择对应的 GameSir HID 接口并保存 JSON 文件。一个手柄可能有多个接口，请分别导出。
 3. 检查文件并补充手柄型号、固件版本、连接模式和希望适配的功能。
 4. 在本仓库[新建 Issue](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new)，附上导出的 JSON 文件和补充说明。
 
 导出文件包含 VID/PID、报告描述符、报告长度和连接方式。工具仅读取接口描述信息，文件中不包含设备序列号、MAC 地址或实时输入记录。即使该型号尚未支持配置，也可以尝试导出接口信息。维护者会根据资料分析协议，后续仍需要持有对应手柄的用户协助实机验证。
 
-v1.0.1 DMG 已包含导出工具，可从上方下载入口获取。
+v1.0.2 DMG 已包含导出工具，可从上方下载入口获取。
 
 ## 开发依赖
 
@@ -79,11 +77,11 @@ v1.0.1 DMG 已包含导出工具，可从上方下载入口获取。
 
 ## 适配其他手柄
 
-1. **识别设备。** 记录完整型号、固件版本、连接方式和模式、USB VID/PID、HID usage page、报告 ID 和长度。先用只读查询确认接口和协议，再验证写入。蓝牙、接收器和 USB 分别记录。
+1. **识别设备。** 记录完整型号、固件版本、连接方式和模式、USB VID/PID、HID usage page、报告 ID 和长度。先用只读查询确认接口和协议，再验证写入。蓝牙和 USB 分别记录。
 2. **接入功能。** 在 [HID.swift](SwiftUI/Sources/HID.swift) 和 [Protocol.swift](SwiftUI/Sources/Protocol.swift) 中定位设备识别和协议实现，在 [AppModel.swift](SwiftUI/Sources/AppModel.swift) 中接入读写状态。先确认连接和读回，再逐项启用已验证的设置。写入后读回比对，声称可保存到手柄的设置还需验证断开重连后的结果。
 3. **接入界面。** 复用现有手柄视图和按键测试页，核对图片热区、选中高亮与真实按键的对应关系。提交的设备支持范围以实机验证过的功能和连接方式为准。
 
-对于使用同一 SAPJoy 配置协议的型号，在 [SAPJoyHardwareProfile](SwiftUI/Sources/SAPJoyPanels.swift) 中登记握手返回的设备 ID、显示名称、素材目录和已验证的功能。素材目录放在 `SwiftUI/Resources/型号Art/`，其中包含 `parts.json`。构建脚本会打包这类目录，连接后由已确认的型号选择素材和状态栏名称。VID/PID 用于筛选 HID 接口，共用接收器的型号需通过设备信息回包区分。使用不同协议的型号还需要独立验证并接入其配置通道。
+对于使用同一 SAPJoy 配置协议的型号，在 [SAPJoyHardwareProfile](SwiftUI/Sources/SAPJoyPanels.swift) 中登记握手返回的设备 ID、显示名称、素材目录和已验证的功能。素材目录放在 `SwiftUI/Resources/型号Art/`，其中包含 `parts.json`。构建脚本会打包这类目录，连接后由已确认的型号选择素材和状态栏名称。VID/PID 用于筛选 HID 接口，共用同一 VID/PID 的型号需通过设备信息回包区分。使用不同协议的型号还需要独立验证并接入其配置通道。
 
 ### 合并请求需要附什么
 
