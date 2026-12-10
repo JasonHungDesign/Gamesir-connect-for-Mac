@@ -12,7 +12,7 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 当前版本为 **v1.0.1**，适用于 Apple 芯片 Mac。
 
-[下载最新版与查看更新说明](https://github.com/JasonHungDesign/gamesir-mac/releases/latest) · [查看历史版本](https://github.com/JasonHungDesign/gamesir-mac/releases) · [仓库内的 v1.0.1 更新说明](releases/v1.0.1.md)
+[下载最新版与查看更新说明](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [查看历史版本](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [仓库内的 v1.0.1 更新说明](releases/v1.0.1.md)
 
 ## 手柄支持列表
 
@@ -43,7 +43,7 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 1. 下载并安装包含导出工具的版本，按照手柄说明书切换到 XInput 模式，通过 USB 数据线连接。
 2. 打开诊断窗口，选择「导出适配资料」，再选择对应的 GameSir HID 接口并保存 JSON 文件。一个手柄可能有多个接口，请分别导出。
 3. 检查文件并补充手柄型号、固件版本、连接模式和希望适配的功能。
-4. 在本仓库[新建 Issue](https://github.com/JasonHungDesign/gamesir-mac/issues/new)，附上导出的 JSON 文件和补充说明。
+4. 在本仓库[新建 Issue](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new)，附上导出的 JSON 文件和补充说明。
 
 导出文件包含 VID/PID、报告描述符、报告长度和连接方式。工具仅读取接口描述信息，文件中不包含设备序列号、MAC 地址或实时输入记录。即使该型号尚未支持配置，也可以尝试导出接口信息。维护者会根据资料分析协议，后续仍需要持有对应手柄的用户协助实机验证。
 

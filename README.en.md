@@ -12,16 +12,17 @@ GameSir retains the final right of interpretation regarding the use of its brand
 
 The current version is **v1.0.1**, for Apple silicon Macs.
 
-[Download the latest release and read release notes](https://github.com/JasonHungDesign/gamesir-mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/gamesir-mac/releases) · [v1.0.1 release notes in the repository](releases/v1.0.1.md)
+[Download the latest release and read release notes](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [v1.0.1 release notes in the repository](releases/v1.0.1.md)
 
 ## Supported controllers
 
-I currently own and use only a Super Nova, so this is the only controller adapted and tested on physical hardware for this version.
+I currently own and use only a Super Nova, so this is the controller tested on my hardware. Nova Lite interface information was provided by another user.
 
 | Controller | Support |
 | --- | --- |
 | GameSir Super Nova | USB wired support. Configuration reads through the original 2.4 GHz receiver have been confirmed. Receiver writes and persistent saving require further validation |
-| All controllers other than Super Nova | Unsupported |
+| GameSir Nova Lite (`3537:1040`) | Registered from a user-provided HID dump. Wired USB configuration uses usage page `0xFF7A`, interface 2, 64-byte input/output reports and no report ID, through the C3 protocol path. Configuration reads and writes await hardware verification |
+| Other unregistered models | Unsupported |
 
 Connect the controller using a USB data cable and switch it to **XInput mode** according to its manual before connecting to this app. Follow the instructions for your specific model. Configuration features currently support only Super Nova.
 
@@ -42,7 +43,7 @@ If you use another GameSir controller, you can help expand the support list by d
 1. Download and install a build containing the export tool. Follow your controller's manual to select XInput mode, then connect it with a USB data cable.
 2. Open the diagnostics window, select **Export adaptation data** (`导出适配资料`), choose the corresponding GameSir HID interface, and save the JSON file. A controller may expose several interfaces. Export each one separately.
 3. Review the files and add the controller model, firmware version, connection mode, and features you would like supported.
-4. [Open an issue](https://github.com/JasonHungDesign/gamesir-mac/issues/new) in this repository and attach the exported JSON files and your notes.
+4. [Open an issue](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new) in this repository and attach the exported JSON files and your notes.
 
 The export includes VID/PID, report descriptors, report lengths, and transport information. The tool reads interface descriptions. The file excludes device serial numbers, MAC addresses, and live input recordings. You can try exporting interface information even when configuration features for your model are unsupported. The maintainer will use these details to investigate the protocol, and users with the corresponding hardware will still need to help verify the implementation.
 
