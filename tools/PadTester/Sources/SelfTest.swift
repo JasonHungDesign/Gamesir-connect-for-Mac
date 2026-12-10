@@ -22,6 +22,16 @@ enum SelfTest {
                 print("     \(snap.latest.map { String(format: "%02X", $0) }.joined(separator: " "))")
             }
 
+            print("=== 按键源 ===")
+            if let sample = hid.sample ?? pads.sample {
+                let names = sample.pressed.sorted().map { PadSample.label($0) }
+                print("  \(sample.source) · 按下 \(names.isEmpty ? "无" : names.joined(separator: " ")) · "
+                      + String(format: "LX %+.2f LY %+.2f RX %+.2f RY %+.2f LT %.2f RT %.2f",
+                               sample.left.x, sample.left.y, sample.right.x, sample.right.y, sample.lt, sample.rt))
+            } else {
+                print("（无按键源：这条接口没有可解码的按键帧）")
+            }
+
             print("=== 游戏输入层（GCController） ===")
             if pads.pads.isEmpty {
                 print("（macOS 未把手柄识别为游戏控制器）")

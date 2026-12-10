@@ -12,6 +12,8 @@ struct ReportStream {
     var rate: Int = 0
     var lastCount: Int = 0
     var lastEventAt: Date = .distantPast
+    /// 上一次记录过的变化指纹，用来避免同一变化重复刷日志。
+    var lastSignature: String = ""
 }
 
 /// 每个 HID 接口一份状态。回调与界面都在主队列上读写，不加锁。
@@ -26,6 +28,15 @@ final class HIDDeviceState {
     var streams: [Int: ReportStream] = [:]
     var totalFrames: Int = 0
 
+    /// SAPJoy 状态帧解出来的实时按键与摇杆；非 100E / 103E 身份下为 nil。
+    var padSample: PadSample?
+    var lastPressed: Set<UInt8> = []
+    /// 待确认的按键状态与已连续出现的帧数，用来滤掉扳机/按键的单帧抖动。
+    var candidate: Set<UInt8> = []
+    var candidateFrames = 0
+    /// 已解码、等界面 tick 取走的「按下 A」这类文案。
+    var pending: [String] = []
+
     init(key: String, device: IOHIDDevice, vid: Int, pid: Int, product: String, transport: String, descriptorLength: Int) {
         self.key = key
         self.device = device
@@ -36,10 +47,9 @@ final class HIDDeviceState {
         self.descriptorLength = descriptorLength
     }
 
-    /// 帧率最高的一条流作为主报表；帧率相同时取较短的那个（100E 的 0x02 游戏口 vs 0x06 状态推送）。
+    /// 输入帧把帧率拉满的那条流；短报表优先，避免 63 字节状态帧抢走主报表。
     var primary: ReportStream? {
         let live = streams.values.filter { $0.rate > 0 }
-        // 短报表优先：100E 的游戏口是 7 字节 0x02，长的是 63 字节状态推送
         if let short = live.filter({ $0.length <= 16 }).max(by: { $0.rate < $1.rate }) { return short }
         return live.max { lhs, rhs in
             if lhs.rate != rhs.rate { return lhs.rate < rhs.rate }
@@ -65,10 +75,38 @@ private func padTesterReportCallback(_ context: UnsafeMutableRawPointer?,
     if stream.neutral.count != bytes.count { stream.neutral = bytes }
     let nonzero = bytes.reduce(0) { $1 == 0 ? $0 : $0 + 1 }
     let neutralNonzero = stream.neutral.reduce(0) { $1 == 0 ? $0 : $0 + 1 }
-    if nonzero < neutralNonzero || stream.latest.isEmpty { stream.neutral = bytes }
+    if neutralNonzero == 0 || nonzero < neutralNonzero { stream.neutral = bytes }
     stream.latest = bytes
     state.streams[id] = stream
     state.totalFrames += 1
+
+    // 100E / 103E 的状态帧就是按键来源，直接解码，不依赖 GCController。
+    if id == 0x06, let sample = PadSample.sapJoy(bytes) {
+        state.padSample = sample
+        let now = sample.pressed
+        // 同一状态要连续出现 2 帧才认，避免扳机模拟量在阈值附近把日志刷满。
+        if now != state.lastPressed {
+            if now == state.candidate {
+                state.candidateFrames += 1
+            } else {
+                state.candidate = now
+                state.candidateFrames = 1
+            }
+            if state.candidateFrames >= 2 {
+                let added = now.subtracting(state.lastPressed)
+                let removed = state.lastPressed.subtracting(now)
+                state.lastPressed = now
+                state.candidateFrames = 0
+                for button in added.sorted() { state.pending.append("按下 \(PadSample.label(button))") }
+                for button in removed.sorted() { state.pending.append("松开 \(PadSample.label(button))") }
+                if state.pending.count > 40 {
+                    state.pending.removeFirst(state.pending.count - 40)
+                }
+            }
+        } else {
+            state.candidateFrames = 0
+        }
+    }
 }
 
 @MainActor
@@ -78,14 +116,19 @@ final class HIDEngine: ObservableObject {
     @Published private(set) var modes: [ModeRecord] = []
     @Published var selectedID: String?
     @Published private(set) var lastSwitch: String?
+    /// 当前选中接口的实时按键，供手柄图点亮。
+    @Published private(set) var sample: PadSample?
     /// 打不开 HID 接口通常就是「输入监控」没授权，界面上要给明确指引。
     @Published private(set) var needsPermission = false
 
     private var manager: IOHIDManager?
     private var states: [String: HIDDeviceState] = [:]
-    private var timer: Timer?
-    private var rateTimer: Timer?
+    private var uiTimer: Timer?
+    private var rescanTimer: Timer?
     private var lastModeKey: String = ""
+    private var ticks = 0
+    /// 仅用于界面自检：PADTESTER_DEMO=1 时用假按键驱动手柄图，验证点亮效果。
+    private let demoMode = ProcessInfo.processInfo.environment["PADTESTER_DEMO"] == "1"
     private var buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 2048)
 
     init() {
@@ -93,8 +136,8 @@ final class HIDEngine: ObservableObject {
     }
 
     deinit {
-        timer?.invalidate()
-        rateTimer?.invalidate()
+        uiTimer?.invalidate()
+        rescanTimer?.invalidate()
         buffer.deallocate()
     }
 
@@ -104,17 +147,18 @@ final class HIDEngine: ObservableObject {
         IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         self.manager = manager
 
-        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshDevices() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-
-        let rateTimer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+        // 10 Hz 刷界面：按键点亮要有手感，2 Hz 太迟钝。
+        let ui = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        RunLoop.main.add(rateTimer, forMode: .common)
-        self.rateTimer = rateTimer
+        RunLoop.main.add(ui, forMode: .common)
+        uiTimer = ui
+
+        let rescan = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshDevices() }
+        }
+        RunLoop.main.add(rescan, forMode: .common)
+        rescanTimer = rescan
 
         refreshDevices()
     }
@@ -140,6 +184,9 @@ final class HIDEngine: ObservableObject {
         }
         for key in states.keys where !alive.contains(key) {
             if let state = states[key] {
+                if IdentityCatalog.match(vid: state.vid, pid: state.pid)?.configurable == true {
+                    sendSAPJoySubscribe(state.device, enabled: false)
+                }
                 IOHIDDeviceUnscheduleFromRunLoop(state.device, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
                 IOHIDDeviceClose(state.device, IOOptionBits(kIOHIDOptionsTypeNone))
             }
@@ -178,38 +225,102 @@ final class HIDEngine: ObservableObject {
                                               Unmanaged.passUnretained(state).toOpaque())
         IOHIDDeviceActivate(copy)
         states[key] = state
+        // 100E / 103E 的按键状态帧不会自己推，要先订阅；不订阅只能收到空帧 `06 00…`。
+        if IdentityCatalog.match(vid: vid, pid: pid)?.configurable == true {
+            sendSAPJoySubscribe(copy, enabled: true)
+        }
+    }
+
+    /// 开 / 关 SAPJoy 输入流：[04 0A 02 02] 开，[04 0A 02 00] 关，报表 ID 0x07 补满 32 字节。
+    private func sendSAPJoySubscribe(_ device: IOHIDDevice, enabled: Bool) {
+        let length = max(32, number(device, kIOHIDMaxOutputReportSizeKey))
+        var frame = [UInt8](repeating: 0, count: length)
+        frame[0] = 0x07
+        frame[1] = 0x04
+        frame[2] = 0x0A
+        frame[3] = 0x02
+        frame[4] = enabled ? 0x02 : 0x00
+        _ = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 7, frame, length)
     }
 
     private func tick() {
+        ticks += 1
+        let sampleSeconds = 0.1
+
         for state in states.values {
-            for id in state.streams.keys {
+            let mode = IdentityCatalog.name(vid: state.vid, pid: state.pid, transport: state.transport)
+            // 已解码的按键事件立刻转成日志，不再逐帧记录原始字节。
+            if !state.pending.isEmpty {
+                let batch = state.pending
+                state.pending.removeAll()
+                for text in batch {
+                    push(PadEvent(time: Date(), mode: mode, text: text))
+                    if text.hasPrefix("按下 ") {
+                        note(button: String(text.dropFirst(3)), mode: mode,
+                             identity: String(format: "%04X:%04X", state.vid, state.pid))
+                    }
+                }
+            }
+
+            for id in Array(state.streams.keys) {
                 guard var stream = state.streams[id] else { continue }
                 let delta = stream.frames - stream.lastCount
-                stream.rate = max(0, delta * 2)
                 stream.lastCount = stream.frames
+                // 用指数平滑避开 0.1s 采样的抖动
+                stream.rate = Int((Double(delta) / sampleSeconds * 0.45 + Double(stream.rate) * 0.55).rounded())
                 state.streams[id] = stream
-                appendRawEventIfNeeded(state, streamID: id)
+
+                // 没有 SAPJoy 解码的身份（DS4 / Switch / XInput）才退回原始帧变化，
+                // 且只在变化指纹变化时记一条，避免 100 Hz 状态帧刷屏。
+                if state.padSample == nil, stream.rate > 0 {
+                    appendRawEventIfNeeded(state, streamID: id, stream: stream)
+                }
             }
         }
+
         snapshots = states.values.sorted { lhs, rhs in
             if lhs.vid != rhs.vid { return lhs.vid < rhs.vid }
             return lhs.pid < rhs.pid
         }.map { state in
+            // 有按键解码时，报表卡改显示驱动手柄图的那帧状态帧，比恒定全零的 0x02 有用。
             let primary = state.primary
-            let changed = Self.changedIndices(primary)
+            let display = state.padSample != nil ? (state.streams[0x06] ?? primary) : primary
+            let bytes = Array((display?.latest ?? []).prefix(14))
+            let changed = Self.changedIndices(display).filter { $0 < bytes.count }
             let streams = state.streams.values.sorted { $0.id < $1.id }
                 .map { StreamInfo(id: $0.id, rate: $0.rate, length: $0.length) }
             return PadSnapshot(id: state.key, vid: state.vid, pid: state.pid,
                                product: state.product, transport: state.transport,
-                               reportID: primary?.id ?? 0, reportLength: primary?.length ?? 0,
+                               reportID: display?.id ?? 0, reportLength: display?.length ?? 0,
                                descriptorLength: state.descriptorLength,
-                               rate: primary?.rate ?? 0, frames: state.totalFrames,
-                               latest: primary?.latest ?? [], changed: changed,
+                               rate: display?.rate ?? 0, frames: state.totalFrames,
+                               latest: bytes, changed: changed,
                                identity: IdentityCatalog.match(vid: state.vid, pid: state.pid),
                                modeName: IdentityCatalog.name(vid: state.vid, pid: state.pid, transport: state.transport),
                                streams: streams)
         }
+        sample = demoMode ? Self.demoSample(ticks) : states[selectedID ?? ""]?.padSample
         recordModeIfNeeded()
+    }
+
+    private static func demoSample(_ tick: Int) -> PadSample {
+        let forced = Int(ProcessInfo.processInfo.environment["PADTESTER_DEMO_PHASE"] ?? "")
+        let phase = forced ?? (tick / 30) % 5
+        var pressed: Set<UInt8> = []
+        var left = CGPoint.zero
+        switch phase {
+        case 0: pressed = [1, 4, 14]
+        case 1: pressed = [2, 7, 12, 6]
+        case 2: pressed = [0, 3, 15, 9]
+        case 3: pressed = [10, 11]
+        default: pressed = [45, 250, 251]
+        }
+        let travel: [(CGFloat, CGFloat)] = [(0, 0), (0.6, 0.3), (-0.4, -0.5), (0, 0), (0.3, -0.6)]
+        left = CGPoint(x: travel[phase].0, y: travel[phase].1)
+        return PadSample(pressed: pressed, left: left,
+                         right: CGPoint(x: 0, y: 0),
+                         lt: phase == 1 ? 0.7 : 0, rt: phase == 2 ? 0.35 : 0,
+                         source: "SAPJoy 0x06 解码")
     }
 
     private static func changedIndices(_ stream: ReportStream?) -> Set<Int> {
@@ -221,16 +332,22 @@ final class HIDEngine: ObservableObject {
         return changed
     }
 
-    /// 原始报表出现新变化位时记一条，让没有 GameController 名字的接口也能看出「按键到了」。
-    private func appendRawEventIfNeeded(_ state: HIDDeviceState, streamID: Int) {
-        guard let stream = state.streams[streamID] else { return }
+    /// 原始报表出现新的变化位时记一条，指纹相同或距上次不足 0.6s 就跳过。
+    private func appendRawEventIfNeeded(_ state: HIDDeviceState, streamID: Int, stream: ReportStream) {
         let changed = Self.changedIndices(stream)
         guard !changed.isEmpty else { return }
+        let signature = changed.sorted().map { index -> String in
+            String(format: "%d:%02X", index, index < stream.latest.count ? stream.latest[index] : 0)
+        }.joined(separator: ",")
+        guard signature != stream.lastSignature else { return }
         let now = Date()
-        guard now.timeIntervalSince(stream.lastEventAt) > 0.12 else { return }
+        guard now.timeIntervalSince(stream.lastEventAt) > 0.6 else { return }
+
         var updated = stream
+        updated.lastSignature = signature
         updated.lastEventAt = now
         state.streams[streamID] = updated
+
         let detail = changed.sorted().prefix(6).map { index -> String in
             let before = index < stream.neutral.count ? stream.neutral[index] : 0
             let after = index < stream.latest.count ? stream.latest[index] : 0
@@ -238,7 +355,7 @@ final class HIDEngine: ObservableObject {
         }.joined(separator: " ")
         push(PadEvent(time: now,
                       mode: IdentityCatalog.name(vid: state.vid, pid: state.pid, transport: state.transport),
-                      text: String(format: "报表 0x%02X 变化 · %@", streamID, detail)))
+                      text: String(format: "原始帧 0x%02X 变化 · %@", streamID, detail)))
     }
 
     private func recordModeIfNeeded() {
@@ -272,7 +389,7 @@ final class HIDEngine: ObservableObject {
         if events.count > 200 { events.removeFirst(events.count - 200) }
     }
 
-    /// GameController 收到按键时回写，给当前模式累积「按到过哪些键」。
+    /// 按键按下时回写，给当前模式累积「按到过哪些键」。
     func note(button: String, mode: String, identity: String) {
         guard let index = modes.firstIndex(where: { $0.identity == identity }) else { return }
         modes[index].buttons.insert(button)

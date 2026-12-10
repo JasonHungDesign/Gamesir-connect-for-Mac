@@ -11,12 +11,12 @@ struct GCPadInfo: Identifiable {
 @MainActor
 final class GamepadEngine: ObservableObject {
     @Published private(set) var pads: [GCPadInfo] = []
-    @Published private(set) var pressed: Set<String> = []
-    @Published private(set) var axes: [String: Double] = [:]
+    /// DS4 / Switch 这些身份走系统游戏输入，按键直接带名字。
+    @Published private(set) var sample: PadSample?
 
     private weak var hid: HIDEngine?
     private var observers: [NSObjectProtocol] = []
-    private var previous: Set<String> = []
+    private var previous: Set<UInt8> = []
 
     func attach(_ hid: HIDEngine) {
         guard self.hid == nil else { return }
@@ -58,43 +58,41 @@ final class GamepadEngine: ObservableObject {
     }
 
     private func apply(_ pad: GCExtendedGamepad) {
-        var set = Set<String>()
-        func add(_ name: String, _ pressed: Bool) { if pressed { set.insert(name) } }
-        add("A", pad.buttonA.isPressed)
-        add("B", pad.buttonB.isPressed)
-        add("X", pad.buttonX.isPressed)
-        add("Y", pad.buttonY.isPressed)
-        add("LB", pad.leftShoulder.isPressed)
-        add("RB", pad.rightShoulder.isPressed)
-        add("十字上", pad.dpad.up.isPressed)
-        add("十字下", pad.dpad.down.isPressed)
-        add("十字左", pad.dpad.left.isPressed)
-        add("十字右", pad.dpad.right.isPressed)
-        if let button = pad.leftThumbstickButton { add("L3", button.isPressed) }
-        if let button = pad.rightThumbstickButton { add("R3", button.isPressed) }
-        add("菜单", pad.buttonMenu.isPressed)
-        if #available(macOS 11.0, *) { add("选项", pad.buttonOptions?.isPressed ?? false) }
-        if #available(macOS 11.0, *) { add("Home", pad.buttonHome?.isPressed ?? false) }
+        var set = Set<UInt8>()
+        func add(_ id: UInt8, _ pressed: Bool) { if pressed { set.insert(id) } }
+        add(1, pad.buttonA.isPressed)
+        add(0, pad.buttonB.isPressed)
+        add(3, pad.buttonX.isPressed)
+        add(2, pad.buttonY.isPressed)
+        add(4, pad.leftShoulder.isPressed)
+        add(7, pad.rightShoulder.isPressed)
+        add(14, pad.dpad.up.isPressed)
+        add(15, pad.dpad.down.isPressed)
+        add(12, pad.dpad.left.isPressed)
+        add(13, pad.dpad.right.isPressed)
+        if let button = pad.leftThumbstickButton { add(6, button.isPressed) }
+        if let button = pad.rightThumbstickButton { add(9, button.isPressed) }
+        add(11, pad.buttonMenu.isPressed)
+        if #available(macOS 11.0, *) { add(10, pad.buttonOptions?.isPressed ?? false) }
+        if #available(macOS 11.0, *) { add(PadSample.home, pad.buttonHome?.isPressed ?? false) }
+        if let share = pad.buttons[GCInputButtonShare] { add(45, share.isPressed) }
 
-        axes = [
-            "LX": Double(pad.leftThumbstick.xAxis.value),
-            "LY": Double(pad.leftThumbstick.yAxis.value),
-            "RX": Double(pad.rightThumbstick.xAxis.value),
-            "RY": Double(pad.rightThumbstick.yAxis.value),
-            "LT": Double(pad.leftTrigger.value),
-            "RT": Double(pad.rightTrigger.value)
-        ]
+        sample = PadSample(pressed: set,
+                           left: CGPoint(x: CGFloat(pad.leftThumbstick.xAxis.value),
+                                         y: CGFloat(pad.leftThumbstick.yAxis.value)),
+                           right: CGPoint(x: CGFloat(pad.rightThumbstick.xAxis.value),
+                                          y: CGFloat(pad.rightThumbstick.yAxis.value)),
+                           lt: Double(pad.leftTrigger.value),
+                           rt: Double(pad.rightTrigger.value),
+                           source: "GCController")
 
         let mode = hid?.selectedSnapshot?.modeName ?? "当前模式"
-        for name in set.subtracting(previous).sorted() {
-            hid?.push(PadEvent(time: Date(), mode: mode, text: "按键 \(name) 按下"))
-            if let snap = hid?.selectedSnapshot {
-                hid?.note(button: name, mode: mode,
-                          identity: String(format: "%04X:%04X", snap.vid, snap.pid))
-            }
+        let identity = hid?.selectedSnapshot.map { String(format: "%04X:%04X", $0.vid, $0.pid) } ?? ""
+        for id in set.subtracting(previous).sorted() {
+            hid?.push(PadEvent(time: Date(), mode: mode, text: "按下 \(PadSample.label(id))"))
+            hid?.note(button: PadSample.label(id), mode: mode, identity: identity)
         }
         previous = set
-        pressed = set
     }
 
     func refresh() {
@@ -110,8 +108,7 @@ final class GamepadEngine: ObservableObject {
                              category: controller.productCategory)
         }
         if controllers.isEmpty {
-            pressed = []
-            axes = [:]
+            sample = nil
             previous = []
         }
     }

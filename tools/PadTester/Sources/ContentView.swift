@@ -206,11 +206,11 @@ struct ContentView: View {
         VStack(spacing: 12) {
             if let snap = hid.selectedSnapshot {
                 deviceHeader(snap)
+                responseCard(snap).frame(height: 322)
                 HStack(alignment: .top, spacing: 12) {
-                    reportCard(snap)
-                    inputCard(snap)
+                    reportCard(snap).frame(width: 300)
+                    eventCard
                 }
-                eventCard
             } else {
                 Spacer()
                 VStack(spacing: 8) {
@@ -235,8 +235,8 @@ struct ContentView: View {
             Spacer()
             pill(snap.identity?.configurable == true ? "SAPJoy 配置通道可用" : "无配置通道",
                  color: snap.identity?.configurable == true ? Palette.good : Palette.warn)
-            pill(pads.pads.isEmpty ? "游戏输入未识别" : "游戏输入已识别",
-                 color: pads.pads.isEmpty ? Palette.warn : Palette.good)
+            pill(activeSample?.source ?? "无按键输入",
+                 color: activeSample == nil ? Palette.warn : Palette.good)
         }
         .padding(12)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
@@ -248,8 +248,9 @@ struct ContentView: View {
             HStack {
                 Text("原始报表").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text2)
                 Spacer()
-                Text(String(format: "id 0x%02X · %d 字节 · %d Hz", snap.reportID, snap.reportLength, snap.rate))
+                Text(String(format: "0x%02X · %dB · %dHz", snap.reportID, snap.reportLength, snap.rate))
                     .font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.text3)
+                    .lineLimit(1).fixedSize()
             }
             if snap.latest.isEmpty {
                 Text("还没有收到输入报表").font(.system(size: 11)).foregroundStyle(Palette.text3)
@@ -269,17 +270,16 @@ struct ContentView: View {
                     .scrollIndicators(.hidden)
                 }
                 HStack(spacing: 5) {
-                    Text("高亮 = 与空闲基线不同的字节").font(.system(size: 9)).foregroundStyle(Palette.text3)
+                    Text("状态帧前 14 字节 · 高亮 = 与空闲帧不同").font(.system(size: 9)).foregroundStyle(Palette.text3)
                     Spacer()
                 }
                 Spacer(minLength: 0)
             }
         }
-        .padding(12).frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
+        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.stroke))
     }
-
     private func hexText(_ snap: PadSnapshot) -> Text {
         var result = Text("")
         for (index, byte) in snap.latest.enumerated() {
@@ -296,91 +296,116 @@ struct ContentView: View {
         return result
     }
 
-    private func inputCard(_ snap: PadSnapshot) -> some View {
+    private func responseCard(_ snap: PadSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("游戏输入层").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text2)
+            HStack(spacing: 6) {
+                Text("按键响应").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text2)
                 Spacer()
-                Text(pads.pads.isEmpty ? "macOS 未识别为手柄" : pads.pads.first?.profile ?? "")
-                    .font(.system(size: 10)).foregroundStyle(pads.pads.isEmpty ? Palette.warn : Palette.text3)
+                if activeSample == nil {
+                    Text("没有可用按键源").font(.system(size: 10)).foregroundStyle(Palette.warn)
+                }
             }
-            if pads.pads.isEmpty {
+            HStack(alignment: .center, spacing: 18) {
+                Spacer(minLength: 0)
+                ResponsePad(sample: activeSample)
+                    .frame(width: 430, height: 258)
+                readoutPanel
+                Spacer(minLength: 0)
+            }
+            .frame(maxHeight: .infinity)
+            if activeSample == nil {
                 Text(snap.identity?.configurable == true
-                     ? "macOS 没有把这个接口注册成游戏手柄：配置通道正常，改键可用，但游戏输入要切到 DS4 / Switch 模式才能验。"
-                     : "HID 接口在，但系统没把它当成手柄。改键本身仍可用，只是游戏里可能认不到。")
+                     ? "这条接口既没有可解码的按键帧，也没有被系统注册成手柄，只能用原始字节判断。"
+                     : "HID 接口在，但既没有按键帧也没被注册成手柄；切到 DS4 / Switch 模式才能看到按键。")
                     .font(.system(size: 10)).foregroundStyle(Palette.text3)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            } else {
-                keyGrid
-                stickBars
             }
+            chips
         }
-        .padding(12).frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
+        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.stroke))
     }
 
-    private let keys: [[String]] = [
-        ["LB", "RB", "LT", "RT"],
-        ["X", "Y", "菜单", "选项"],
-        ["A", "B", "Home", "R3"],
-        ["十字上", "十字下", "十字左", "十字右"]
-    ]
+    /// 摇杆与扳机的数值读数，改键后对轴/行程一目了然。
+    private var readoutPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("摇杆").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.text3)
+            axisBar("LX", Double(activeSample?.left.x ?? 0), symmetric: true)
+            axisBar("LY", Double(activeSample?.left.y ?? 0), symmetric: true)
+            axisBar("RX", Double(activeSample?.right.x ?? 0), symmetric: true)
+            axisBar("RY", Double(activeSample?.right.y ?? 0), symmetric: true)
+            Text("扳机").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.text3)
+                .padding(.top, 3)
+            axisBar("LT", activeSample?.lt ?? 0, symmetric: false)
+            axisBar("RT", activeSample?.rt ?? 0, symmetric: false)
+        }
+        .frame(width: 168)
+    }
 
-    private var keyGrid: some View {
-        VStack(spacing: 5) {
-            ForEach(keys, id: \.self) { row in
-                HStack(spacing: 5) {
-                    ForEach(row, id: \.self) { key in
-                        let active = pads.pressed.contains(key) || (key == "LT" && (pads.axes["LT"] ?? 0) > 0.05) || (key == "RT" && (pads.axes["RT"] ?? 0) > 0.05)
-                        Text(key)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(active ? Palette.bg : Palette.text2)
-                            .frame(maxWidth: .infinity).frame(height: 22)
-                            .background(active ? Palette.accent : Palette.bg, in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.stroke))
-                    }
-                }
+    private func axisBar(_ label: String, _ value: Double, symmetric: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(label).font(.system(size: 9, design: .monospaced)).foregroundStyle(Palette.text3)
+                Spacer(minLength: 0)
+                Text(value == 0 ? "0.00" : String(format: "%+.2f", value))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(abs(value) > 0.02 ? Palette.accent : Palette.text3)
             }
-        }
-    }
-
-    private var stickBars: some View {
-        VStack(spacing: 4) {
-            bar("LX", pads.axes["LX"] ?? 0, symmetric: true)
-            bar("LY", pads.axes["LY"] ?? 0, symmetric: true)
-            bar("RX", pads.axes["RX"] ?? 0, symmetric: true)
-            bar("RY", pads.axes["RY"] ?? 0, symmetric: true)
-            bar("LT", pads.axes["LT"] ?? 0, symmetric: false)
-            bar("RT", pads.axes["RT"] ?? 0, symmetric: false)
-        }
-        .padding(.top, 4)
-    }
-
-    private func bar(_ label: String, _ value: Double, symmetric: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(label).font(.system(size: 9, design: .monospaced)).foregroundStyle(Palette.text3).frame(width: 18)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Palette.bg)
                     if symmetric {
                         let center = geo.size.width / 2
-                        let width = abs(value) * center
-                        Capsule().fill(Palette.accent.opacity(0.8))
+                        let width = min(center, CGFloat(abs(value)) * center)
+                        Capsule().fill(Palette.accent.opacity(0.85))
                             .frame(width: width)
                             .offset(x: value >= 0 ? center : center - width)
                     } else {
-                        Capsule().fill(Palette.accent.opacity(0.8))
-                            .frame(width: max(0, value) * geo.size.width)
+                        Capsule().fill(Palette.accent.opacity(0.85))
+                            .frame(width: max(0, min(1, CGFloat(value))) * geo.size.width)
                     }
                 }
             }
-            .frame(height: 6)
-            Text(String(format: "%+.2f", value)).font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(Palette.text3).frame(width: 40, alignment: .trailing)
+            .frame(height: 4)
         }
     }
+
+    /// 按键源：SAPJoy 状态帧解出来的优先（有线 Xbox 只有这条），否则退回 GameController。
+    private var activeSample: PadSample? {
+        hid.sample ?? pads.sample
+    }
+
+    @ViewBuilder
+    private var chips: some View {
+        HStack(spacing: 5) {
+            if let sample = activeSample {
+                let items = chipItems(sample)
+                if items.isEmpty {
+                    Text("等待按键…").font(.system(size: 10)).foregroundStyle(Palette.text3)
+                } else {
+                    ForEach(items, id: \.self) { item in
+                        Text(item)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Palette.bg)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Palette.accent, in: Capsule())
+                    }
+                }
+            } else {
+                Text("无按键源").font(.system(size: 10)).foregroundStyle(Palette.text3)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chipItems(_ sample: PadSample) -> [String] {
+        var items = sample.pressed.sorted().map { PadSample.label($0) }
+        if sample.lt > 0.05 { items.append(String(format: "LT %.0f%%", sample.lt * 100)) }
+        if sample.rt > 0.05 { items.append(String(format: "RT %.0f%%", sample.rt * 100)) }
+        return items
+    }
+
 
     private var eventCard: some View {
         VStack(alignment: .leading, spacing: 6) {

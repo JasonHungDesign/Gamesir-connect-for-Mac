@@ -63,6 +63,7 @@ BUILT="$STAGING/$APP_NAME.app"
 mkdir -p "$BUILT/Contents/MacOS" "$BUILT/Contents/Resources"
 cp Info.plist "$BUILT/Contents/Info.plist"
 cp "$ICNS" "$BUILT/Contents/Resources/AppIcon.icns"
+cp ../../SwiftUI/Resources/pad_cover.png "$BUILT/Contents/Resources/pad_cover.png"
 printf 'APPL????' > "$BUILT/Contents/PkgInfo"
 
 "$SWIFTC" -parse-as-library -disable-sandbox -swift-version 5 -O \
