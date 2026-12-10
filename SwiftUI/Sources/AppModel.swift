@@ -280,16 +280,19 @@ final class AppModel: ObservableObject {
             if let (s, f) = await HIDSession.attach(d, preferred: preferred, timeout: 0.35) {
                 session = s
                 modeLabel = s.modeLabel
-                info = DeviceInfo.parse(f.payload, model: d.product, transport: d.transport)
+                // Firmware often spoofs a generic name ("XBOX 360 For Windows").
+                // Prefer the catalog name when the VID/PID is known.
+                let displayName = ControllerCatalog.name(for: d) ?? d.product
+                info = DeviceInfo.parse(f.payload, model: displayName, transport: d.transport)
                 saveCombo(HIDSession.Combo(write: s.writeMode, read: s.readMode))
                 phase = .connected
-                diagnostics.append("✓ 命中 \(d.product)  \(d.idString)  通道 \(s.modeLabel)")
+                diagnostics.append("✓ 命中 \(displayName)  \(d.idString)  通道 \(s.modeLabel)")
                 await loadAllMappings()
                 await loadPanelConfigs()
                 if mappings.values.allSatisfy({ !$0.isModified }) {
-                    toast(L10n.shared.f("Connected device", d.product))
+                    toast(L10n.shared.f("Connected device", displayName))
                 } else {
-                    toast(L10n.shared.f("Connected device", d.product))
+                    toast(L10n.shared.f("Connected device", displayName))
                 }
                 return
             }

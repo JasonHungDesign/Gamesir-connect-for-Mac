@@ -1,5 +1,5 @@
 {
-  "source": "Windows GameSir Connect main.js device configuration table",
+  "source": "Windows GameSir Connect main.js device configuration table; Nova Lite 0x3537:0x1040 appended from on-device HID dump (2026-12-10), not present in the Windows table",
   "sourceSHA256": "5104027435062a5a663df25b43091a717ec7c4c5defe800a3cad6fa82285c5b5",
   "identities": [
     {
@@ -589,6 +589,18 @@
       "themeID": null,
       "mode": "Wireless",
       "assetsFolder": "T3XS/White"
+    },
+    {
+      "model": "T4N",
+      "name": "Nova Lite",
+      "vendorID": 13623,
+      "productID": 4160,
+      "usagePage": 65402,
+      "gamepadUsagePage": -1,
+      "deviceTypeID": null,
+      "themeID": null,
+      "mode": "Wired",
+      "assetsFolder": null
     }
   ]
 }
