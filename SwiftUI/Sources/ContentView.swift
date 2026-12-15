@@ -78,7 +78,9 @@ struct ContentView: View {
         } else {
             switch page {
             case .dashboard:  DashboardPage(onNavigate: { page = $0 })
-            case .buttons:    ButtonsPage()
+            case .buttons:
+                if let nova = model.novaModel { NovaMappingPage(model: nova).id(nova.rawValue) }
+                else { ButtonsPage() }
             case .sticks:     SticksPage()
             case .motion:     MotionPage()
             case .triggers:   TriggersPage()

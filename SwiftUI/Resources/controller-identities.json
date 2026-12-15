@@ -1,5 +1,6 @@
 {
   "source": "Windows GameSir Connect main.js device configuration table; Nova Lite 0x3537:0x1040 appended from on-device HID dump (2026-12-10), not present in the Windows table",
+  "macOSObservation": "T4N2 wired 3537:100F usage page FF7A per contributor export, Windows table originally FFFF",
   "sourceSHA256": "5104027435062a5a663df25b43091a717ec7c4c5defe800a3cad6fa82285c5b5",
   "identities": [
     {
@@ -7,7 +8,7 @@
       "name": "Nova 2 Lite",
       "vendorID": 13623,
       "productID": 4111,
-      "usagePage": 65535,
+      "usagePage": 65402,
       "gamepadUsagePage": 65535,
       "deviceTypeID": 0,
       "themeID": null,

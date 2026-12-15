@@ -9,6 +9,12 @@ enum SelfTest {
         Task { @MainActor in
             codec()
             sapJoyWire()
+            controllerAdapters()
+            novaKeys()
+            if NovaSimulation.enabled {
+                await NovaSimulation.shared.check()
+                exit(0)
+            }
 
             HIDHub.shared.start()
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -49,6 +55,67 @@ enum SelfTest {
 
         RunLoop.main.run()
         exit(0)
+    }
+
+    private static func novaKeys() {
+        let front = PhotoPadArt.nova(.lite)
+        let both = PhotoPadArt.nova(.second)
+        precondition(front.availableAngles == [.front, .oblique] && both.availableAngles == [.front, .oblique, .rear])
+        for art in [front, both] {
+            let scene = art.scene(.oblique)!
+            precondition(Set(scene.parts.map(\.id)) == Set(NovaModel.lite.targets))
+            precondition(scene.parts.count == NovaModel.lite.targets.count)
+            for part in scene.parts {
+                precondition(part.x >= 0 && part.y >= 0 && part.x + part.width <= scene.width
+                             && part.y + part.height <= scene.height)
+            }
+            for (trigger, bumper) in [(UInt8(5), UInt8(4)), (UInt8(8), UInt8(7))] {
+                let upper = scene.parts.first { $0.id == trigger }!
+                let lower = scene.parts.first { $0.id == bumper }!
+                precondition(upper.y < lower.y && abs(upper.x - lower.x) < upper.width / 2)
+            }
+        }
+        precondition(!NovaModel.lite.sources.contains(36) && !NovaModel.lite.sources.contains(37))
+        let spots = Set(both.availableAngles.flatMap { both.scene($0)!.parts.map(\.id) })
+        precondition(spots == Set(NovaModel.second.sources))
+        let frame = GSFrameCodec.encode(cmd: 0xF1, action: 0, payload: NovaWire.query(.f1, key: 36))
+        precondition(Array(frame.prefix(9)) == [0xF1,0,9,0xCB,0,0,0,0,0xC5])
+        let reply = GSFrame(cmd: 0xF1, action: 0, payload: [0xCB,1,0xB4,0,0])
+        let record = NovaWire.parse(reply, format: .f1, key: 36)!
+        precondition(record.target == 1 && NovaWire.parse(reply, format: .f1, key: 37) == nil)
+        precondition(NovaWire.replacement(record, target: 0) == [0xCB,1,0xB5,0,0])
+        precondition(NovaWire.replacement(record, target: nil) == [0xCB,1,0xD2,0,0])
+        precondition(NovaWire.replacement(record, target: 37) == nil)
+        let c3 = GSFrame(cmd: 43, action: 0, payload: [1,1,1,0,0,0,0,0,3,1])
+        let old = NovaWire.parse(c3, format: .c3, key: 1)!
+        precondition(NovaWire.replacement(old, target: 3) == [1,1,1,3,0,0,0,0,3,1])
+        print("✓ Nova models, scenes, mapping frames and readback guards")
+    }
+
+    private static func controllerAdapters() {
+        let requests = SegmentedProfileCodec.readRequests(profile: 1, length: 680)!
+        precondition(requests.count == 12 && requests.last == [15, 4, 1, 2, 126, 42])
+        precondition(SegmentedProfileCodec.readRequests(profile: 1, length: 2, offset: 65535) == nil)
+        let original = (0..<680).map { UInt8(truncatingIfNeeded: $0) }
+        let packets = SegmentedProfileCodec.writeRequests(profile: 1, original: original,
+                                                          replacements: [58: 99])!
+        precondition(packets.allSatisfy { $0.count == 64 })
+        let decoded = packets.flatMap { Array($0[6..<(6 + Int($0[5]))]) }
+        var expected = original; expected[58] = 99
+        precondition(decoded == expected, "preserve unedited profile bytes")
+        precondition(SegmentedProfileCodec.writeRequests(profile: 1, original: original,
+                                                         replacements: [680: 1]) == nil)
+        for identity in ControllerCatalog.identities {
+            precondition(ControllerAdapter.profile(for: identity.model) != nil, "missing adapter \(identity.model)")
+            if identity.assetsFolder != nil {
+                precondition(PhotoPadArt.preview(for: identity)?.image("front") != nil,
+                             "missing artwork \(identity.assetsFolder!)")
+            }
+        }
+        let receiverCandidates = ControllerCatalog.identities.filter { $0.productID == 0x103E }
+        precondition(ControllerAdapter.uniqueIdentity(receiverCandidates) == nil,
+                     "shared receiver PID must not choose an arbitrary controller")
+        print("✓ adapter registry / bundled covers / segmented profile boundaries")
     }
 
     private static func codec() {

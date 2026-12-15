@@ -83,6 +83,7 @@ cp Resources/driver_l10n.json "$BUILT_APP/Contents/Resources/driver_l10n.json"
 cp Resources/controller-identities.json "$BUILT_APP/Contents/Resources/controller-identities.json"
 DEVELOPER_DIR="${SDK%/Platforms/*}" xcrun actool --compile "$BUILT_APP/Contents/Resources" \
     --platform macosx --minimum-deployment-target 13.0 Resources/Brand.xcassets
+ditto Resources/ControllerArt "$BUILT_APP/Contents/Resources/ControllerArt"
 for artwork in Resources/*Art; do
     [[ -f "$artwork/parts.json" ]] || continue
     ditto "$artwork" "$BUILT_APP/Contents/Resources/${artwork##*/}"

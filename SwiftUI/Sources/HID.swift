@@ -30,14 +30,13 @@ struct HIDDescriptor {
         var input = Set<Int>(), output = Set<Int>(), feature = Set<Int>()
         for element in elements {
             let reportID = Int(IOHIDElementGetReportID(element))
-            guard reportID != 0 else { continue }
             let type = Int(IOHIDElementGetType(element).rawValue)
             if (1...5).contains(type) { input.insert(reportID) }
             else if type == 129 { output.insert(reportID) }
             else if type == 257 { feature.insert(reportID) }
         }
         func ids(_ values: Set<Int>) -> String {
-            values.isEmpty ? "无" : values.sorted().map { String(format: "%02X", $0) }.joined(separator: ",")
+            values.isEmpty ? "无" : values.sorted().map { $0 == 0 ? "无编号" : String(format: "%02X", $0) }.joined(separator: ",")
         }
         return "Input=[\(ids(input))] Output=[\(ids(output))] Feature=[\(ids(feature))]"
     }
@@ -467,6 +466,8 @@ final class HIDSession {
                 Unmanaged.passUnretained(self).toOpaque())
         }
     }
+
+    deinit { rx.deallocate() }
 
     func close() {
         guard !closed else { return }

@@ -9,6 +9,17 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var detectedDeviceNames: [String] = []
+    @Published private(set) var candidateIdentity: ControllerCatalog.Identity?
+    var novaModel: NovaModel? {
+        guard !connected, !detectedSAPJoy, let identity = candidateIdentity,
+              let model = NovaModel(rawValue: identity.model), identity.productID == model.pid,
+              identity.mode == "Wired" else { return nil }
+        return model
+    }
+    var candidateArtwork: PhotoPadArt? {
+        if let novaModel { return PhotoPadArt.nova(novaModel) }
+        return PhotoPadArt.preview(for: candidateIdentity)
+    }
     /// 接收器停在 XInput 模式（伪装成 045E:028E）。只能识别，无法读写配置。
     @Published private(set) var receiverInXInputMode = false
     @Published private(set) var batteryPercent: Int?
@@ -134,6 +145,14 @@ final class AppModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        if NovaSimulation.enabled {
+            candidateIdentity = ControllerCatalog.identities.first {
+                $0.model == "T4N2" && $0.vendorID == 0x3537 && $0.productID == 0x100F && $0.mode == "Wired"
+            }
+            detectedDeviceNames = ["启明星 2（模拟）"]
+            phase = .offline
+            return
+        }
         HIDHub.shared.start()
         HIDHub.shared.onArrival = { [weak self] in
             guard let self else { return }
@@ -158,6 +177,7 @@ final class AppModel: ObservableObject {
     // MARK: 连接
 
     func scan() async {
+        guard !NovaSimulation.enabled else { return }
         if phase == .scanning { return }
         if sapJoyConfigBusy {
             scanAfterSAPJoyOperation = true
@@ -176,6 +196,12 @@ final class AppModel: ObservableObject {
         let all = hub.devices()
         receiverInXInputMode = all.contains(where: \.isXbox360Persona)
         detectedDeviceNames = Array(Set(all.compactMap { ControllerCatalog.name(for: $0) })).sorted()
+        let identities = all.flatMap { ControllerCatalog.matches($0) }
+        candidateIdentity = ControllerAdapter.uniqueIdentity(identities)
+        if let identity = candidateIdentity, let nova = NovaModel(rawValue: identity.model),
+           let wired = identities.first(where: { $0.model == identity.model && $0.productID == nova.pid }) {
+            candidateIdentity = wired
+        }
         var cands = hub.candidates()
         diagnostics.append("HID 接口 \(all.count) 个，待试探 \(cands.count) 个")
         let sapJoyFamily = all.filter(\.isSAPJoyFamily)
@@ -292,6 +318,11 @@ final class AppModel: ObservableObject {
             phase = .offline
             info = nil
             diagnostics.append("已检测到 Windows 设备表中的接口，配置功能待适配，可导出资料")
+            for model in Set(identities.map(\.model)).sorted() {
+                if let adapter = ControllerAdapter.profile(for: model) {
+                    diagnostics.append("· \(model)：\(adapter.wire.rawValue)，Windows proxy \(adapter.windowsProxy)，读写待实机验证")
+                }
+            }
             return
         }
 

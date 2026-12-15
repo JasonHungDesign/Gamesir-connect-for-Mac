@@ -301,6 +301,7 @@ struct SuperNovaConnectionStatus: View {
             Text(model.connected
                  ? (model.receiverConnection ? "2.4G 已连接" : model.info?.transport == "Bluetooth" ? "蓝牙已连接" : "USB 已连接")
                  : model.receiverInXInputMode ? "XInput 模式 · 再按 M＋Home 切回"
+                 : NovaSimulation.enabled ? "模拟连接" : model.novaModel != nil ? "USB · 实验性改键"
                  : model.unsupportedDeviceDetected ? "已检测 · 待适配" : model.statusText)
         }
     }
@@ -324,11 +325,11 @@ struct SuperNovaWorkspace<Stage: View, Controls: View>: View {
 
 struct SuperNovaAnglePicker: View {
     @Binding var selection: PhotoPadArt.Angle
+    var angles: [PhotoPadArt.Angle] = [.front, .rear]
 
     var body: some View {
         HStack(spacing: 2) {
-            option(.front)
-            option(.rear)
+            ForEach(angles) { angle in option(angle) }
         }
         .padding(3)
         .background(Color(hex: 0x111C2C).opacity(0.9), in: Capsule())
@@ -377,7 +378,7 @@ struct SuperNovaStage<Artwork: View>: View {
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                if !model.unsupportedDeviceDetected && (model.connected || hasLiveInput) {
+                if model.connected || hasLiveInput {
                     artwork(width, height)
                 } else {
                     SuperNovaConnectionGuide()
@@ -395,10 +396,17 @@ private struct SuperNovaConnectionGuide: View {
     var body: some View {
         let edge = Color(hex: 0x78B5F7)
         ZStack {
-            SuperNovaOutline()
-                .stroke(edge.opacity(0.34), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
-                .blur(radius: 11)
-                .accessibilityHidden(true)
+            if model.unsupportedDeviceDetected, let image = model.candidateArtwork?.image("front") {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .opacity(0.16)
+                    .accessibilityLabel("待验证型号外观预览")
+                    .allowsHitTesting(false)
+            } else {
+                SuperNovaOutline()
+                    .stroke(edge.opacity(0.34), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
+                    .blur(radius: 11)
+                    .accessibilityHidden(true)
+            }
             Text(model.connectionNotice)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Color(hex: 0xE5EFFF))

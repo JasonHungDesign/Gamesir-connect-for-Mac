@@ -7,7 +7,7 @@ enum HIDDiagnosticExport {
     static func save(_ device: HIDDescriptor, model: AppModel) {
         let descriptor = IOHIDDeviceGetProperty(device.device, kIOHIDReportDescriptorKey as CFString) as? Data
         let report: [String: Any] = [
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "connection": [
                 "connected": model.connected,
                 "inputMonitoringRequired": model.needsInputMonitoring,
@@ -15,6 +15,7 @@ enum HIDDiagnosticExport {
                 "failures": model.diagnostics.filter { $0.hasPrefix("×") }
             ] as [String: Any],
             "candidateModels": Array(Set(ControllerCatalog.matches(device).map(\.model))).sorted(),
+            "adapterCandidates": ControllerAdapter.diagnosticCandidates(for: device),
             "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             "macOS": ProcessInfo.processInfo.operatingSystemVersionString,
             "device": [

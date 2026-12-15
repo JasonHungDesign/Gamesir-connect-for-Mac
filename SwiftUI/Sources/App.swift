@@ -1,4 +1,5 @@
 import SwiftUI
+import IOKit.hid
 
 @main
 struct GameSirPadApp: App {
@@ -19,7 +20,12 @@ struct GameSirPadApp: App {
                 .environmentObject(model)
                 .environmentObject(L10n.shared)
                 .frame(minWidth: 1120, minHeight: 720)
-                .onAppear { model.start() }
+                .onAppear {
+                    if CommandLine.arguments.contains("--request-input-monitoring") {
+                        _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+                    }
+                    model.start()
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notice in
                     guard let window = notice.object as? NSWindow,
                           window.title == "GameSir Connect", window.sheetParent == nil else { return }

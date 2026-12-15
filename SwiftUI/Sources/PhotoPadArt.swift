@@ -60,11 +60,28 @@ struct PhotoPadArt {
         }
     }
 
+    private static let firstNova = PhotoPadArt(folderName: "NovaLiteArt")
+    private static let secondNova = PhotoPadArt(folderName: "Nova2LiteArt")
+    static func nova(_ model: NovaModel) -> PhotoPadArt {
+        model == .second ? secondNova : firstNova
+    }
+
     private static let collections = Dictionary(uniqueKeysWithValues:
         SAPJoyHardwareProfile.allCases.map { ($0, PhotoPadArt(folderName: $0.artworkFolder)) })
 
     static func artwork(for profile: SAPJoyHardwareProfile) -> PhotoPadArt {
         collections[profile] ?? PhotoPadArt(folderName: profile.artworkFolder)
+    }
+
+    private static let candidateCollections: [String: PhotoPadArt] = Dictionary(uniqueKeysWithValues:
+        Set(ControllerCatalog.identities.compactMap(\.assetsFolder)).map {
+            ($0, PhotoPadArt(folderName: "ControllerArt/\($0)"))
+        })
+
+    static func preview(for identity: ControllerCatalog.Identity?) -> PhotoPadArt? {
+        guard let folder = identity?.assetsFolder, let art = candidateCollections[folder],
+              art.image("front") != nil else { return nil }
+        return art
     }
 
     private let scenes: [String: Scene]

@@ -93,9 +93,23 @@ private final class GamepadTestMonitor: ObservableObject {
     private var pending: [Press] = []
     private var pressNumber = 0
     private var controller: GCController?
+    private let nova = NovaInputMonitor()
+    private var paddles: [UInt8: GCControllerButtonInput] = [:]
+    @Published private(set) var missingPaddles = Set<UInt8>()
+    @Published private(set) var rawStatus: String?
+    @Published private(set) var rawHex = ""
+    private var nextRefresh = Date.distantPast
 
+    private var simulationStart: TimeInterval?
     func connect(using model: AppModel) {
         detach(from: model)
+        if NovaSimulation.enabled {
+            simulationStart = ProcessInfo.processInfo.systemUptime
+            controls = NovaModel.second.sources
+            deviceName = "启明星 2（模拟）"
+            present()
+            return
+        }
         if model.detectedSAPJoy {
             isSAPJoy = true
             deviceName = model.info?.model ?? "GameSir T4N Pro"
@@ -113,6 +127,12 @@ private final class GamepadTestMonitor: ObservableObject {
             }
             return
         }
+        rawStatus = nova.start()
+        let isNova2 = model.candidateIdentity?.model == "T4N2" || rawStatus != nil
+        if isNova2 {
+            missingPaddles = [36, 37]
+            controls += [36, 37]
+        }
         let candidates = GCController.controllers().filter { $0.extendedGamepad != nil }
         guard let next = candidates.first(where: { $0.vendorName?.localizedCaseInsensitiveContains("GameSir") == true })
                 ?? GCController.current.flatMap({ active in candidates.contains(where: { $0 === active }) ? active : nil })
@@ -120,8 +140,29 @@ private final class GamepadTestMonitor: ObservableObject {
         controller = next
         next.handlerQueue = .main
         deviceName = next.vendorName ?? next.productCategory
-        let buttons = GamepadSample.systemButtons(pad)
-        controls = GamepadSample.sapJoyButtons.filter { buttons[$0] != nil }
+        var inputs = GamepadSample.systemButtons(pad)
+        if isNova2 {
+            // Only accept explicit paddle names. Mapped face buttons cannot identify the physical source.
+            let physical = next.physicalInputProfile.buttons
+            for (id, names) in [(UInt8(36), ["L4", "FL1", GCInputLeftPaddle]),
+                                (UInt8(37), ["R4", "FR1", GCInputRightPaddle])] {
+                guard let button = names.compactMap({ physical[$0] ?? pad.buttons[$0] }).first,
+                      !inputs.values.contains(where: { $0 === button }) else { continue }
+                inputs[id] = button
+                paddles[id] = button
+                missingPaddles.remove(id)
+            }
+        }
+        let buttons = inputs
+        controls = GamepadSample.sapJoyButtons.filter { buttons[$0] != nil || missingPaddles.contains($0) }
+        for paddle in paddles.values {
+            paddle.pressedChangedHandler = { [weak self, weak pad] _, _, _ in
+                MainActor.assumeIsolated {
+                    guard let pad else { return }
+                    self?.receive(GamepadSample.system(pad, buttons: buttons))
+                }
+            }
+        }
         pad.valueChangedHandler = { [weak self] profile, _ in
             MainActor.assumeIsolated {
                 self?.receive(GamepadSample.system(profile, buttons: buttons))
@@ -132,7 +173,14 @@ private final class GamepadTestMonitor: ObservableObject {
     }
 
     func detach(from model: AppModel) {
+        simulationStart = nil
         if isSAPJoy { model.stopGamepadInput() }
+        for paddle in paddles.values { paddle.pressedChangedHandler = nil }
+        paddles.removeAll()
+        missingPaddles.removeAll()
+        nova.stop()
+        rawStatus = nil
+        rawHex = ""
         controller?.extendedGamepad?.valueChangedHandler = nil
         controller = nil
         latest = nil
@@ -157,6 +205,15 @@ private final class GamepadTestMonitor: ObservableObject {
 
     // Keep button edges at device rate and present the resulting state at display rate.
     func present() {
+        if let simulationStart {
+            receive(NovaSimulation.shared.input(ProcessInfo.processInfo.systemUptime - simulationStart))
+        }
+        if Date() >= nextRefresh, let status = nova.summary {
+            nextRefresh = Date().addingTimeInterval(0.2)
+            if status != rawStatus { rawStatus = status }
+            let hex = nova.hex
+            if hex != rawHex { rawHex = hex }
+        }
         if let latest {
             if status != .live { status = .live }
             if sample != latest { sample = latest }
@@ -228,11 +285,32 @@ struct GamepadTestPage: View {
 
     private var superNovaTest: some View {
         SuperNovaWorkspace {
-            SuperNovaStage(hasLiveInput: input.sample != nil, centerOffset: -68) { width, height in
+            SuperNovaStage(hasLiveInput: input.sample != nil || input.rawStatus != nil || model.novaModel != nil, centerOffset: -68) { width, height in
+                if model.unsupportedDeviceDetected || input.rawStatus != nil {
+                    VStack(spacing: 10) {
+                        if let nova = model.novaModel {
+                            PhotoPadAngle(angle: .oblique, active: input.sample?.pressed ?? [], sample: input.sample)
+                                .environment(\.controllerArtwork, PhotoPadArt.nova(nova))
+                                .frame(height: height * (input.rawHex.isEmpty ? 0.87 : 0.65))
+                        } else if let cover = model.candidateArtwork?.image("front") {
+                            Image(nsImage: cover).resizable().scaledToFit().frame(maxHeight: height * 0.65)
+                        }
+                        if let name = input.deviceName {
+                            Text("系统输入 · " + name).font(.caption)
+                        } else {
+                            Text("系统尚未提供标准手柄输入").font(.caption)
+                        }
+                        if !input.rawHex.isEmpty {
+                            Text(input.rawHex).font(.system(size: 10, design: .monospaced))
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.frame(width: width * 0.84)
+                } else {
                 SuperNovaPhoto(angle: .oblique,
                                active: input.sample?.pressed ?? [],
                                sample: input.sample)
                     .frame(width: width * 0.87, height: height * 0.87)
+                }
             }
             .overlay(alignment: .leading) {
                 VStack(spacing: 8) {
@@ -261,7 +339,10 @@ struct GamepadTestPage: View {
             }
             .overlay(alignment: .top) {
                 HStack(spacing: 8) {
-                    if input.status != .live {
+                    if let raw = input.rawStatus {
+                        Text(raw).font(.caption).foregroundStyle(P.text2)
+                        Button("重新检测") { retry() }.buttonStyle(.borderless)
+                    } else if input.status != .live {
                         Text(statusDetail ?? input.deviceName ?? "等待手柄连接")
                             .font(.caption).foregroundStyle(P.text2)
                         Button("重新检测") { retry() }.buttonStyle(.borderless)
@@ -325,12 +406,19 @@ struct GamepadTestPage: View {
 
     private var buttonPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Test buttons")
+            HStack {
+                sectionTitle("Test buttons")
+                if !input.missingPaddles.isEmpty {
+                    let names = input.missingPaddles.sorted().map { GamepadSample.label(for: $0) }.joined(separator: " / ")
+                    Text(names + " 未独立上报 · 若已映射，请观察对应按键")
+                        .font(.caption).foregroundStyle(P.text2)
+                }
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 11),
                       alignment: .leading, spacing: 6) {
                 ForEach(input.controls, id: \.self) { id in
                     let pressed = input.sample?.pressed.contains(id) == true
-                    Text(GamepadSample.label(for: id))
+                    Text(GamepadSample.label(for: id) + (input.missingPaddles.contains(id) ? " —" : ""))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(pressed && workspaceStyle ? Color(hex: 0x101A29) : (pressed ? .white : P.text2))
                         .lineLimit(1)

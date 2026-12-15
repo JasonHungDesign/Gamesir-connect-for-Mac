@@ -4,15 +4,15 @@
 
 ## Asset and intellectual property notice
 
-This is an independently maintained, unofficial macOS project. The GameSir branding, application icon, controller images, and localized text used in this project and its installation packages were obtained from the Windows GameSir Connect application package. All related trademarks, copyrights, and other rights belong to GameSir or the respective rights holders. Use of these assets does not imply authorization or endorsement by GameSir.
+This is an independently maintained, unofficial macOS project. Apart from the generated Nova illustrations, the GameSir branding, application icon, controller images, and localized text used in this project and its installation packages were obtained from the Windows GameSir Connect application package. All related trademarks, copyrights, and other rights belong to GameSir or the respective rights holders. Use of these assets does not imply authorization or endorsement by GameSir.
 
 GameSir retains the final right of interpretation regarding the use of its branding and assets and may request their removal from this project. GameSir or another relevant rights holder may contact the repository maintainer with concerns about asset use. Upon receiving a removal request from a rights holder, the maintainer will promptly remove the relevant assets and withdraw installation packages containing them from distribution channels controlled by this project.
 
 ## Downloads and release notes
 
-The current version is **v1.0.2**, for Apple silicon Macs.
+The current version is **v1.0.3**, for Apple silicon Macs.
 
-[Download the latest release and read release notes](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [v1.0.2 release notes in the repository](releases/v1.0.2.md)
+[Download the latest release and read release notes](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [v1.0.3 release notes in the repository](releases/v1.0.3.md)
 
 ## Supported controllers
 
@@ -21,10 +21,18 @@ I currently own and use only a Super Nova, so this is the controller tested on m
 | Controller | Support |
 | --- | --- |
 | GameSir Super Nova | USB wired support (Xbox mode). Configuration reads and button-mapping writes verified on hardware |
-| GameSir Nova Lite (`3537:1040`) | Registered from a user-provided HID dump. Wired USB configuration uses usage page `0xFF7A`, interface 2, 64-byte input/output reports and no report ID, through the C3 protocol path. Configuration reads and writes await hardware verification |
+| Nova Lite (`3537:1040`) | Experimental USB remapping, front and angled views, no rear view. Protocol unconfirmed. A valid mapping read is required before writing |
+| Nova 2 Lite (`3537:100F`) | Experimental USB remapping with front, angled and rear views. LT/RT select the angled view and L4/R4 select the rear. Tests show system input and passive FF7A reports. A dash indicates no separate paddle input |
+| Other Windows catalog models (source groundwork) | Model/protocol/artwork registration; configuration reads and writes are incomplete and not claimed as supported |
 | Other unregistered models | Unsupported |
 
 Connect the controller with a USB data cable and switch it to **Xbox mode** as described in its manual. In wired Xbox mode the Super Nova identifies as `3537:100E`, which exposes the vendor configuration channel, so the app can read and write onboard configuration directly. Follow the manual for the exact switching steps. Configuration features currently support only Super Nova.
+
+### Experimental controller support
+
+Both Nova models need hardware verification. Connect via USB, open Buttons, select a source, wait for a successful read, choose a target and apply. The app checks the original before writing and reads the result back. Test the output and reconnect to check persistence. Existing multi-key mappings are excluded. Nova illustrations are generated product representations. Artwork registration alone does not enable writes.
+
+See [controller adapter development](CONTROLLER_ADAPTERS.md) for implementation status and contribution steps.
 
 ### Reauthorize Input Monitoring after rebuilding or upgrading
 
@@ -45,7 +53,7 @@ If you use another GameSir controller, you can help expand the support list by d
 
 The export includes VID/PID, report descriptors, report lengths, and transport information. The tool reads interface descriptions. The file excludes device serial numbers, MAC addresses, and live input recordings. You can try exporting interface information even when configuration features for your model are unsupported. The maintainer will use these details to investigate the protocol, and users with the corresponding hardware will still need to help verify the implementation.
 
-The v1.0.2 DMG includes the export tool and is available through the download link above.
+The v1.0.3 DMG includes the export tool and is available through the download link above.
 
 ## Development dependencies
 

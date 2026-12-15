@@ -1,0 +1,153 @@
+{
+  "source": "Windows GameSir Connect 1.14.5 assets/controllers",
+  "notice": "GameSir assets; see README intellectual property notice. Front covers only; no guessed hotspots.",
+  "assets": [
+    {
+      "folder": "C2/White",
+      "source": "C2/White/Cover.png",
+      "sha256": "502b2a858d5675a88e6ed80b863bbd4321956cbcb49f05532b00acdc831ca476",
+      "width": 884,
+      "height": 584
+    },
+    {
+      "folder": "G7ProCE/Aimlabs",
+      "source": "G7ProCE/Aimlabs/Cover.png",
+      "sha256": "06bd728dde5a92a807e759a31fab0b262da8b779f98c719f49eb1a9676e95966",
+      "width": 862,
+      "height": 585
+    },
+    {
+      "folder": "G7ProCE/Crown",
+      "source": "G7ProCE/Crown/Cover.png",
+      "sha256": "0b25cd5469c8926455faebc03f37b925edd73bd59185f50142764bb7cb3511d3",
+      "width": 1723,
+      "height": 1169
+    },
+    {
+      "folder": "G7ProCE/Gold",
+      "source": "G7ProCE/Gold/Cover.png",
+      "sha256": "e1a96bde7dbfe259e87af3551e236aa3a957c7cf787ccaf22b763039005d37ff",
+      "width": 861,
+      "height": 584
+    },
+    {
+      "folder": "G7ProCE/GoldenApple",
+      "source": "G7ProCE/GoldenApple/Cover.png",
+      "sha256": "8946dd4796fd9fc9a9b6614aea5c8b09f82f13888e1c045b697d82b59fd1f3cc",
+      "width": 861,
+      "height": 584
+    },
+    {
+      "folder": "G7ProCE/GradientBlue",
+      "source": "G7ProCE/GradientBlue/Cover.png",
+      "sha256": "e6f1986e694701511019892cb5b56a04651b8c2af6c93383a0bf2330ba234c43",
+      "width": 1723,
+      "height": 1169
+    },
+    {
+      "folder": "G7ProCE/NBA2K",
+      "source": "G7ProCE/NBA2K/Cover.png",
+      "sha256": "8a19cfedd0c10eb0aa2b70122cd017af435bdf63cbae9daddeef15f5f35388c2",
+      "width": 862,
+      "height": 585
+    },
+    {
+      "folder": "G7ProCE/Nioh",
+      "source": "G7ProCE/Nioh/Cover.png",
+      "sha256": "4aeff543e23b548c40977b3e509dadd61172c3a4e30a9eee75a514ad787f839d",
+      "width": 862,
+      "height": 585
+    },
+    {
+      "folder": "K2_8K/Black",
+      "source": "K2_8K/Black/Cover.png",
+      "sha256": "f448a942ab6f7856e3f9e8ec8f0aed2250998c9fb1f7e3002fb3c36f74315b53",
+      "width": 885,
+      "height": 585
+    },
+    {
+      "folder": "N2S/Black",
+      "source": "N2S/Black/Cover.png",
+      "sha256": "1c8ffbefc2648e39af1bcef7ee8d3732ba6098b6aa876cc8d32fff30e7d0c0b7",
+      "width": 1762,
+      "height": 1186
+    },
+    {
+      "folder": "N2S/MaiShiranui",
+      "source": "N2S/MaiShiranui/Cover.png",
+      "sha256": "3af16c39c23292252f4e136f06fefc749e8eb45d3bf7b3f6a2000a130e8e5af0",
+      "width": 1762,
+      "height": 1186
+    },
+    {
+      "folder": "N2S/Nioh",
+      "source": "N2S/Nioh/Cover.png",
+      "sha256": "1be97517fd8c9660fea133a9f7005fc07bc4929c6ad1fda3fbfff6c54d3499e1",
+      "width": 1762,
+      "height": 1186
+    },
+    {
+      "folder": "N2S/White",
+      "source": "N2S/White/Cover.png",
+      "sha256": "9d52a4045ab37964180a5bc0ed0cb8004695c126aeb5ce385ae541f525c7516a",
+      "width": 1762,
+      "height": 1186
+    },
+    {
+      "folder": "T3CE/Default",
+      "source": "T3CE/Default/Cover.png",
+      "sha256": "340f0c83f18ffcbdaaf71e25c355e3e56f5cd0297219f4fd376d07dde113067c",
+      "width": 923,
+      "height": 569
+    },
+    {
+      "folder": "T3Lite/White",
+      "source": "T3Lite/White/Cover.png",
+      "sha256": "ec499ef6342d4686e6fbdadbd057962cd7fca3740c945afa8e8285cfcbab01c1",
+      "width": 924,
+      "height": 562
+    },
+    {
+      "folder": "T3Pro/Black",
+      "source": "T3Pro/Black/Cover.png",
+      "sha256": "f449a63ede1562cd1f1d3ae54e2825abf502b26cfdb2d3808a3c5d09832fd77d",
+      "width": 923,
+      "height": 569
+    },
+    {
+      "folder": "T3XS/White",
+      "source": "T3XS/White/Cover.png",
+      "sha256": "8f30f62283e3560de0fcdbca4da66cdb4e9b181d7220f69995f44f63789ca6b5",
+      "width": 924,
+      "height": 562
+    },
+    {
+      "folder": "T4N2/White",
+      "source": "T4N2/White/Cover.png",
+      "sha256": "22ad1260bf7c875bbe2608115f24916e864e246d7dc2089361b3573511d78e3c",
+      "width": 881,
+      "height": 593
+    },
+    {
+      "folder": "T4NPro/Black",
+      "source": "T4NPro/Black/Cover.png",
+      "sha256": "15923e17174579775a39639d995ab60bf16cb0aff12687437414ce722c694065",
+      "width": 880,
+      "height": 592
+    },
+    {
+      "folder": "T4NPro/HatsuneMiku",
+      "source": "T4NPro/HatsuneMiku/Cover.png",
+      "sha256": "25acb7a7f1d7ee1a1b3288bb048146f708dfe247d73783a2090051f1a7acd348",
+      "width": 1759,
+      "height": 1184
+    },
+    {
+      "folder": "T4NPro/YYS",
+      "source": "T4NPro/YYS/Cover.png",
+      "sha256": "3c7b15f551e2f5c47e816303740a301cd47a0a3e5769d6f9321973ec515ec320",
+      "width": 1761,
+      "height": 1186
+    }
+  ]
+}
