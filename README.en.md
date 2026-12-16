@@ -20,12 +20,11 @@ The current stable version is **v1.0.3**, for Apple silicon Macs.
 
 ## Supported controllers
 
-I currently own and use only a Super Nova, so this is the controller tested on my hardware. Nova Lite interface information was provided by another user.
+I only have a Super Nova for hardware testing. Experimental Nova 2 Lite features still need a hardware retest.
 
 | Controller | Support |
 | --- | --- |
 | GameSir Super Nova | USB wired support (Xbox mode). Configuration reads and button-mapping writes verified on hardware |
-| Nova Lite (`3537:1040`) | Experimental USB remapping, front and angled views, no rear view. Protocol unconfirmed. A valid mapping read is required before writing |
 | Nova 2 Lite (`3537:100F`) | Experimental USB remapping with front, angled and rear views. LT/RT select the angled view and L4/R4 select the rear. The USB test requests and decodes the FF7A live stream for buttons, sticks, triggers and paddles. Testing is limited to wired USB Xbox mode. Hardware retest pending |
 | Other Windows catalog models (source groundwork) | Model/protocol/artwork registration; configuration reads and writes are incomplete and not claimed as supported |
 | Other unregistered models | Unsupported |
