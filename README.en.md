@@ -16,6 +16,8 @@ The current stable version is **v1.0.3**, for Apple silicon Macs.
 
 [Download v1.0.4 Beta 1](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/tag/v1.0.4-beta.1) · Experimental Nova 2 Lite support in wired USB Xbox mode. Hardware validation pending.
 
+[Download PadLearner 1.1.1 (DMG)](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.1.1-arm64.dmg) · [Submit controller data](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
+
 ## Supported controllers
 
 I currently own and use only a Super Nova, so this is the controller tested on my hardware. Nova Lite interface information was provided by another user.
@@ -48,6 +50,20 @@ Current builds use an ad hoc signature. After rebuilding the app or upgrading th
 
 ## Help expand controller support
 
+[Download PadLearner 1.1.1 (DMG)](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.1.1-arm64.dmg) · [Submit controller data](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
+
+### Contribute input samples
+
+Apple silicon, macOS 13 or later. The standalone assistant is ad hoc signed and has not been notarized.
+
+1. Connect one controller by USB in Xbox mode. Open PadLearner and grant Input Monitoring access.
+2. Follow the button, trigger and stick prompts. Skip missing controls. Select **导出 JSON** to save your samples. No configuration changes are needed.
+3. Review raw inputs and notes and remove personal information. Use the submission link above to attach the JSON or ZIP to a **public** issue. Include the model, firmware if known, connection mode and any missing inputs.
+
+[PadLearner](tools/PadLearner/) recognizes 17 wired USB identities across 7 models, guides button, stick and trigger tests, and exports HID interface details and samples. Only matching Super Nova, Nova Lite and Nova 2 Lite interfaces offer configuration. Both Nova Lite models are experimental. Save a separate report for each connection mode and review raw samples before sharing.
+
+### Export interface details only
+
 If you use another GameSir controller, you can help expand the support list by downloading a build with the diagnostic export tool and submitting device information. The tool is available in the app's diagnostics window.
 
 1. Download and install a build containing the export tool. Follow your controller's manual to select Xbox mode, then connect it with a USB data cable.
@@ -56,8 +72,6 @@ If you use another GameSir controller, you can help expand the support list by d
 4. [Open an issue](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new) in this repository and attach the exported JSON files and your notes.
 
 The export includes VID/PID, report descriptors, report lengths, and transport information. The tool reads interface descriptions. The file excludes device serial numbers, MAC addresses, and live input recordings. You can try exporting interface information even when configuration features for your model are unsupported. The maintainer will use these details to investigate the protocol, and users with the corresponding hardware will still need to help verify the implementation.
-
-The v1.0.3 DMG includes the export tool and is available through the download link above.
 
 ## Development dependencies
 

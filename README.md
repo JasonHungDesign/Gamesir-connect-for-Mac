@@ -16,6 +16,8 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 [下载 v1.0.4 Beta 1 测试版](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/tag/v1.0.4-beta.1) · 启明星 2 USB 有线 Xbox 模式实验性适配，尚待真机验证。
 
+[下载手柄适配助手 1.1.1（DMG）](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.1.1-arm64.dmg) · [提交手柄适配资料](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
+
 ## 手柄支持列表
 
 我目前只有超新星这一款手柄在使用，因此现版本只适配并在实机上测试了超新星。启明星1 的接口资料由其他用户提供。
@@ -48,6 +50,20 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 
 ## 帮助补全手柄支持列表
 
+[下载手柄适配助手 1.1.1（DMG）](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.1.1-arm64.dmg) · [提交手柄适配资料](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
+
+### 用独立助手登记按键
+
+适用于 Apple 芯片 Mac，需 macOS 13 或更高版本。助手使用临时签名，未经公证。
+
+1. 只连接一只手柄，使用 USB 有线 Xbox 模式。打开助手并授予「输入监控」权限。
+2. 跟随提示登记按键、扳机和摇杆，跳过没有的按键，点击「导出 JSON」。采集过程无需修改手柄配置。
+3. 检查原始输入和备注，移除个人信息。点击上方「提交手柄适配资料」，填写型号、固件版本（如已知）、连接模式和异常现象，拖入 JSON 或 ZIP 后提交。**Issue 和附件会公开。**
+
+[手柄适配助手](tools/PadLearner/README.md)可识别 7 个型号的 17 组 USB 有线身份，登记按键、摇杆和扳机，导出 HID 接口信息与输入 JSON。仅超新星、启明星 1 和启明星 2 的匹配接口提供配置入口，两款启明星均待真机验证。每种连接模式请单独保存，分享前检查原始样本。
+
+### 只导出接口信息
+
 欢迎使用其他型号 GameSir 手柄的用户下载带有「导出适配资料」功能的 App，提交设备信息，帮助我们补全手柄支持列表。导出工具集成在 App 的诊断窗口中。
 
 1. 下载并安装包含导出工具的版本，按照手柄说明书切换到 Xbox 模式，通过 USB 数据线连接。
@@ -56,8 +72,6 @@ GameSir 保留对其品牌及素材使用事项的最终解释权，并可要求
 4. 在本仓库[新建 Issue](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new)，附上导出的 JSON 文件和补充说明。
 
 导出文件包含 VID/PID、报告描述符、报告长度和连接方式。工具仅读取接口描述信息，文件中不包含设备序列号、MAC 地址或实时输入记录。即使该型号尚未支持配置，也可以尝试导出接口信息。维护者会根据资料分析协议，后续仍需要持有对应手柄的用户协助实机验证。
-
-v1.0.3 DMG 已包含导出工具，可从上方下载入口获取。
 
 ## 开发依赖
 
