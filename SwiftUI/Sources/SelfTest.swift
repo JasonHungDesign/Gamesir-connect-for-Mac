@@ -58,6 +58,16 @@ enum SelfTest {
     }
 
     private static func novaKeys() {
+        let report = [UInt8](arrayLiteral: 0xF4, 0, 23, 0, 0x41, 0, 0x81, 1,
+                             0, 0x80, 0xFF, 0x7F, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0)
+        let sample = Nova2InputReport.decode(report)
+        precondition(sample?.pressed == [1, 4, 5, 14, 36, 37])
+        precondition(sample?.left.x == -1 && sample?.left.y == -1)
+        precondition(sample?.lt == 128.0 / 255 && sample?.rt == 0)
+        precondition(Nova2InputReport.decode(Array(report.dropLast())) == nil)
+        precondition(Array(GSFrameCodec.encode(cmd: 0xF3, action: 1, payload: [2]).prefix(5))
+                     == [0xF3, 1, 5, 2, 0xFB])
+
         let front = PhotoPadArt.nova(.lite)
         let both = PhotoPadArt.nova(.second)
         precondition(front.availableAngles == [.front, .oblique] && both.availableAngles == [.front, .oblique, .rear])

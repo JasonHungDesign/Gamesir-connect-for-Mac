@@ -22,7 +22,10 @@ struct SuperNovaHeader: View {
 
     private var tabStride: CGFloat { tabWidth + tabSpacing }
     private var firstTabCenter: CGFloat { tabInset + tabWidth / 2 }
-    private var selectedIndex: Int { Page.tabs.firstIndex(of: page) ?? 0 }
+    private var tabs: [Page] {
+        model.novaModel == .second ? [.buttons, .sticks, .triggers, .vibrations] : Page.tabs
+    }
+    private var selectedIndex: Int { tabs.firstIndex(of: page) ?? 0 }
 
     var body: some View {
         ZStack {
@@ -139,7 +142,7 @@ struct SuperNovaHeader: View {
             ? min(12, abs(center - firstTabCenter - CGFloat(previewIndex) * tabStride) * 0.28) : 0
 
         return ZStack(alignment: .leading) {
-            glassTrack.frame(width: tabInset * 2 + CGFloat(Page.tabs.count) * tabStride - tabSpacing,
+            glassTrack.frame(width: tabInset * 2 + CGFloat(tabs.count) * tabStride - tabSpacing,
                              height: 44 + tabInset * 2)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -152,7 +155,7 @@ struct SuperNovaHeader: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             HStack(spacing: tabSpacing) {
-                ForEach(Array(Page.tabs.enumerated()), id: \.element) { index, tab in
+                ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
                     Button { navigate(tab) } label: {
                         Text(tab == .buttons ? "按键" : tab.title)
                             .font(.system(size: 13, weight: index == previewIndex ? .semibold : .medium))
@@ -171,19 +174,19 @@ struct SuperNovaHeader: View {
             DragGesture(minimumDistance: 5)
                 .updating($dragPosition) { value, position, _ in
                     guard tabIndex(at: value.startLocation.x) == selectedIndex else { return }
-                    let lastCenter = firstTabCenter + CGFloat(Page.tabs.count - 1) * tabStride
+                    let lastCenter = firstTabCenter + CGFloat(tabs.count - 1) * tabStride
                     position = min(lastCenter, max(firstTabCenter, restingCenter + value.translation.width))
                 }
                 .onEnded { value in
                     guard tabIndex(at: value.startLocation.x) == selectedIndex else { return }
                     let target = tabIndex(at: restingCenter + value.translation.width)
-                    navigate(Page.tabs[target])
+                    navigate(tabs[target])
                 }
         )
     }
 
     private func tabIndex(at center: CGFloat) -> Int {
-        min(Page.tabs.count - 1, max(0, Int(((center - firstTabCenter) / tabStride).rounded())))
+        min(tabs.count - 1, max(0, Int(((center - firstTabCenter) / tabStride).rounded())))
     }
 
     @ViewBuilder
@@ -214,8 +217,8 @@ struct SuperNovaHeader: View {
     private func bumper(_ label: String, offset: Int) -> some View {
         let outline = RoundedRectangle(cornerRadius: 9)
         let button = Button {
-            guard let index = Page.tabs.firstIndex(of: page) else { return }
-            navigate(Page.tabs[(index + offset + Page.tabs.count) % Page.tabs.count])
+            guard let index = tabs.firstIndex(of: page) else { return }
+            navigate(tabs[(index + offset + tabs.count) % tabs.count])
         } label: {
             Text(label)
                 .font(.system(size: 11, weight: .semibold))

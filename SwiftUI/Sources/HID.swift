@@ -62,6 +62,8 @@ struct HIDDescriptor {
     /// T4N Pro's Bluetooth game-input persona is presented as a Sony DS4.
     var isDS4Persona: Bool { vendorID == 0x054C && [0x05C4, 0x09CC].contains(productID) }
 
+    var isSwitchProPersona: Bool { vendorID == 0x057E && productID == 0x2009 }
+
     /// 接收器停在 XInput 模式时的身份：GameSir 接收器把自己伪装成 Xbox 360 手柄。
     /// 这类设备在 USB 层只有一个 `FF/5D` 接口（两个端点），由 macOS 的
     /// Xbox360Gamepad 驱动接管；不存在厂商配置通道，读写配置必须切回配置 PID。
@@ -151,12 +153,12 @@ final class HIDHub {
         // SAPJoy has its own report protocol. Never send the generic C3
         // BaseInfo probe to T4N Pro, even if its HID sizes look compatible.
         let list = devices().filter {
-            !$0.isSAPJoyFamily && !$0.isDS4Persona && !$0.isXbox360Persona && rejectReason($0) == nil
+            !$0.isSAPJoyFamily && !$0.isDS4Persona && !$0.isSwitchProPersona && !$0.isXbox360Persona && rejectReason($0) == nil
         }
         if !list.isEmpty { return list }
         // 兜底：没有 64 字节接口时，仍把外接设备都拿去试探，避免漏判
         return devices().filter { d in
-            !d.isSAPJoyFamily && !d.isDS4Persona && !d.isXbox360Persona
+            !d.isSAPJoyFamily && !d.isDS4Persona && !d.isSwitchProPersona && !d.isXbox360Persona
                 && d.vendorID != 0x05AC && HIDHub.isExternal(d.transport)
         }
     }
@@ -193,7 +195,10 @@ final class SAPJoyInfoProbe {
     // The mapped report (2) carries live analog travel on Super Nova.
     // Off (0) stops the stream without changing saved settings.
     func startGamepadInput(_ handler: @escaping (GamepadSample) -> Void) -> Bool {
-        guard !closed, openStatus == kIOReturnSuccess else { return false }
+        guard !closed, openStatus == kIOReturnSuccess,
+              propInt(device, kIOHIDVendorIDKey) == 0x3537,
+              propInt(device, kIOHIDProductIDKey) == 0x100E,
+              propString(device, kIOHIDTransportKey).lowercased() == "usb" else { return false }
         testInputHandler = handler
         if sendRequest([0x04, 0x0A, 0x02, 0x02]) == kIOReturnSuccess {
             return true
@@ -484,10 +489,23 @@ final class HIDSession {
 
     // MARK: 收发
 
+    // T4N2 0x21 has two mode bytes instead of a length field.
+    private var novaModes = false
+
+    @MainActor func novaRequest(_ frame: GSFrame) async -> GSFrame? {
+        novaModes = frame.cmd == 0x21
+        defer { novaModes = false }
+        return await exchange(cmd: frame.cmd, frame: NovaRegister.encode(frame), timeout: 0.55)
+    }
+
     func request(cmd: UInt8, action: UInt8, payload: [UInt8] = [], timeout: TimeInterval = 0.6) async -> GSFrame? {
         if closed { return nil }
         let frame = GSFrameCodec.encode(cmd: cmd, action: action, payload: payload)
+        return await exchange(cmd: cmd, frame: frame, timeout: timeout)
+    }
 
+    private func exchange(cmd: UInt8, frame: [UInt8], timeout: TimeInterval) async -> GSFrame? {
+        guard !closed else { return nil }
         if readMode == .poll {
             guard send(frame) else { return nil }
             let deadline = Date().addingTimeInterval(timeout)
@@ -528,7 +546,7 @@ final class HIDSession {
     }
 
     fileprivate func handleInput(_ bytes: [UInt8]) {
-        guard let f = GSFrameCodec.decode(bytes) else { return }
+        guard let f = novaModes ? NovaRegister.decodeModes(bytes) : GSFrameCodec.decode(bytes) else { return }
         lock.lock()
         guard let idx = waiters.firstIndex(where: { $0.cmd == f.cmd }) else {
             lock.unlock()

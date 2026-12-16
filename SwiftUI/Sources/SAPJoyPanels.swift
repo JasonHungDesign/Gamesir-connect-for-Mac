@@ -298,7 +298,7 @@ struct SAPJoySettingsPage: View {
                                onSelect: page == .sticks || page == .triggers ? selectSide : nil,
                                selectableKeys: page == .sticks ? [6, 9] : [5, 8])
                     .frame(width: width, height: height)
-                if page == .vibrations { motorMarkers(width: width, height: height) }
+                if page == .vibrations { WorkspacePanel.motorMarkers(sample: sample, width: width, height: height) }
                 if page == .motion {
                     Ellipse().stroke(Color(hex: 0x93BBEF).opacity(0.65),
                                      style: StrokeStyle(lineWidth: 1.4, dash: [4, 4]))
@@ -332,26 +332,6 @@ struct SAPJoySettingsPage: View {
         if (page == .sticks && key == 9) || (page == .triggers && key == 8) { side = 1 }
     }
 
-    private func motorMarkers(width: CGFloat, height: CGFloat) -> some View {
-        HStack {
-            motorMarker(sample?.lt ?? 0).rotationEffect(.degrees(22))
-            Spacer()
-            motorMarker(sample?.rt ?? 0).rotationEffect(.degrees(-22))
-        }
-        .frame(width: width * 0.87)
-        .offset(y: height * 0.22)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func motorMarker(_ travel: Double) -> some View {
-        let color = Color(hex: 0x99C6FF)
-        return RoundedRectangle(cornerRadius: 8)
-            .fill(color.opacity(travel >= 0.5 ? 0.6 : 0.18))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(color))
-            .frame(width: 48, height: 40)
-    }
-
     private var responseCard: some View {
         let points = {
             guard let curve, let p = curve.pointsOffset, let bytes = model.sapJoyPanelDrafts[curve] else {
@@ -361,28 +341,12 @@ struct SAPJoySettingsPage: View {
                 CGPoint(x: Double(bytes[p + $0]) / 100, y: Double(bytes[p + $0 + 1]) / 100)
             }
         }()
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(page == .motion ? "体感响应" : "扳机响应").font(.caption.weight(.semibold))
-            CurveBox(points: points, size: 112)
-        }
-        .padding(12)
-        .background(Color(hex: 0x111C2B), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x283A51)))
+        return WorkspacePanel.response(page == .motion ? "体感响应" : "扳机响应", points: points)
     }
 
     private var travelCard: some View {
         let travel = side == 0 ? sample?.lt : sample?.rt
-        return VStack(alignment: .leading, spacing: 7) {
-            Text(side == 0 ? "实时行程 · LT" : "实时行程 · RT")
-                .font(.caption).foregroundStyle(P.text2)
-            Text(travel?.formatted(.percent.precision(.fractionLength(0))) ?? "—")
-                .font(.title2.weight(.semibold).monospacedDigit())
-            TriggerTravelBar(value: travel)
-        }
-        .frame(width: 114, alignment: .leading)
-        .padding(12)
-        .background(Color(hex: 0x111C2B), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x283A51)))
+        return WorkspacePanel.travel(left: side == 0, travel: travel)
     }
 
     private var workspaceControls: some View {
@@ -466,7 +430,7 @@ struct SAPJoySettingsPage: View {
         case .sticks:
             let block = SAPJoyPanelBlock.stickCurve(side)
             HStack(spacing: 14) {
-                panelField("选择摇杆") {
+                WorkspacePanel.field("选择摇杆") {
                     sidePicker(left: "左", right: "右")
                 }
                 .frame(width: 88)
@@ -511,7 +475,7 @@ struct SAPJoySettingsPage: View {
         let bytes = model.sapJoyPanelDrafts[block]
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 9) {
-                panelField("选择扳机") { sidePicker(left: "LT", right: "RT") }.frame(width: 68)
+                WorkspacePanel.field("选择扳机") { sidePicker(left: "LT", right: "RT") }.frame(width: 68)
                 panelChoice("快速扳机", .init(1, "快速扳机", ["关闭", "自适应", "固定"]), block, bytes: bytes)
                 panelChoice("曲线预设", .init(p + 10, "曲线预设", ["线性", "凹凸", "S 曲线", "自定义"]),
                             block, bytes: bytes)
@@ -573,7 +537,7 @@ struct SAPJoySettingsPage: View {
 
     private func panelChoice(_ title: String, _ field: SAPJoyPanelBlock.Field?, _ block: SAPJoyPanelBlock,
                              bytes: [UInt8]?) -> some View {
-        panelField(title) {
+        WorkspacePanel.field(title) {
             if let field, let bytes, bytes.indices.contains(field.id) {
                 choice(field, block, value: bytes[field.id]).labelsHidden()
             } else {
@@ -583,49 +547,20 @@ struct SAPJoySettingsPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func panelField<Control: View>(_ title: String, @ViewBuilder content: () -> Control) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 10)).foregroundStyle(P.text2).lineLimit(1)
-            content()
-        }
-    }
-
     private var missingValue: some View {
         Text("—").font(.caption).foregroundStyle(P.text3)
             .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
     }
 
     private func unavailableField(_ title: String) -> some View {
-        panelField(title) { missingValue }
+        WorkspacePanel.field(title) { missingValue }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func motorLevel(_ title: String, offset: Int) -> some View {
         let value = model.sapJoyPanelDrafts[.vibration]?[offset]
-        let level = value.map { Int((Double($0) / 25).rounded()) }
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).lineLimit(1)
-                Spacer(minLength: 2)
-                Text(level.map { "\($0) / 4" } ?? "—").monospacedDigit()
-            }
-            .font(.system(size: 10)).foregroundStyle(P.text2)
-            HStack(spacing: 3) {
-                ForEach(0...4, id: \.self) { step in
-                    Button {
-                        model.editSAPJoyPanel(.vibration, offset: offset, value: step * 25)
-                    } label: {
-                        Capsule().fill(level.map { step <= $0 } == true ? Color(hex: 0x96B6E2) : Color(hex: 0x34475D))
-                            .frame(height: 4)
-                            .frame(height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(value == nil)
-                    .accessibilityLabel("\(title) \(step) / 4")
-                    .accessibilityAddTraits(level == step ? .isSelected : [])
-                }
-            }
+        return WorkspacePanel.motorLevel(title, value: value) { percent in
+            model.editSAPJoyPanel(.vibration, offset: offset, value: percent)
         }
     }
 
@@ -799,28 +734,8 @@ struct SAPJoySettingsPage: View {
                         range: ClosedRange<Int> = 0...100, step: Double = 1,
                         unit: String = "") -> some View {
         let limits = Double(min(range.lowerBound, Int(value)))...Double(max(range.upperBound, Int(value)))
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title).lineLimit(1)
-                Spacer(minLength: 4)
-                Text("\(value)\(unit)").monospacedDigit()
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(P.text2)
-            let binding = valueBinding(block, offset, fallback: value)
-            DSlider(value: binding, range: limits, step: step, workspaceStyle: true)
-                .focusable(limits.lowerBound < limits.upperBound)
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .left, .down: binding.wrappedValue = max(limits.lowerBound, binding.wrappedValue - step)
-                    case .right, .up: binding.wrappedValue = min(limits.upperBound, binding.wrappedValue + step)
-                    @unknown default: break
-                    }
-                }
-                .accessibilityRepresentation {
-                    Slider(value: binding, in: limits, step: step) { Text(title) }
-                }
-        }
+        return WorkspaceSlider(title: title, binding: valueBinding(block, offset, fallback: value),
+                               limits: limits, step: step, unit: unit)
     }
 
     private func range(_ title: String, _ block: SAPJoyPanelBlock, _ lower: Int, _ upper: Int,
@@ -1008,4 +923,117 @@ struct SAPJoySettingsPage: View {
         .tint(P.accent)
     }
 
+}
+
+struct WorkspaceSlider: View {
+    let title: String
+    let binding: Binding<Double>
+    let limits: ClosedRange<Double>
+    let step: Double
+    let unit: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(Int(binding.wrappedValue.rounded()))\(unit)").monospacedDigit()
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(P.text2)
+            DSlider(value: binding, range: limits, step: step, workspaceStyle: true)
+                .focusable(limits.lowerBound < limits.upperBound)
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .left, .down: binding.wrappedValue = max(limits.lowerBound, binding.wrappedValue - step)
+                    case .right, .up: binding.wrappedValue = min(limits.upperBound, binding.wrappedValue + step)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityRepresentation {
+                    Slider(value: binding, in: limits, step: step) { Text(title) }
+                }
+        }
+    }
+}
+
+enum WorkspacePanel {
+    static func field<Control: View>(_ title: String, @ViewBuilder content: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 10)).foregroundStyle(P.text2).lineLimit(1)
+            content()
+        }
+    }
+
+    static func motorMarkers(sample: GamepadSample?, width: CGFloat, height: CGFloat) -> some View {
+        HStack {
+            motorMarker(sample?.lt ?? 0).rotationEffect(.degrees(22))
+            Spacer()
+            motorMarker(sample?.rt ?? 0).rotationEffect(.degrees(-22))
+        }
+        .frame(width: width * 0.87)
+        .offset(y: height * 0.22)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private static func motorMarker(_ travel: Double) -> some View {
+        let color = Color(hex: 0x99C6FF)
+        return RoundedRectangle(cornerRadius: 8)
+            .fill(color.opacity(travel >= 0.5 ? 0.6 : 0.18))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(color))
+            .frame(width: 48, height: 40)
+    }
+
+    static func response(_ title: String, points: [CGPoint]) -> some View {
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption.weight(.semibold))
+            CurveBox(points: points, size: 112)
+        }
+        .padding(12)
+        .background(Color(hex: 0x111C2B), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x283A51)))
+    }
+
+    static func travel(left: Bool, travel: Double?) -> some View {
+        return VStack(alignment: .leading, spacing: 7) {
+            Text(left ? "实时行程 · LT" : "实时行程 · RT")
+                .font(.caption).foregroundStyle(P.text2)
+            Text(travel?.formatted(.percent.precision(.fractionLength(0))) ?? "—")
+                .font(.title2.weight(.semibold).monospacedDigit())
+            TriggerTravelBar(value: travel)
+        }
+        .frame(width: 114, alignment: .leading)
+        .padding(12)
+        .background(Color(hex: 0x111C2B), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0x283A51)))
+    }
+
+    static func motorLevel(_ title: String, value: UInt8?, set: @escaping (Int) -> Void) -> some View {
+        let level = value.map { Int((Double($0) / 25).rounded()) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 2)
+                Text(level.map { "\($0) / 4" } ?? "—").monospacedDigit()
+            }
+            .font(.system(size: 10)).foregroundStyle(P.text2)
+            HStack(spacing: 3) {
+                ForEach(0...4, id: \.self) { step in
+                    Button {
+                        set(step * 25)
+                    } label: {
+                        Capsule().fill(level.map { step <= $0 } == true ? Color(hex: 0x96B6E2) : Color(hex: 0x34475D))
+                            .frame(height: 4)
+                            .frame(height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(value == nil)
+                    .accessibilityLabel("\(title) \(step) / 4")
+                    .accessibilityAddTraits(level == step ? .isSelected : [])
+                }
+            }
+        }
+    }
 }

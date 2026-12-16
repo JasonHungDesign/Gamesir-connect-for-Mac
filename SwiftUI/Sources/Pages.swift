@@ -269,7 +269,6 @@ struct ButtonsPage: View {
     @EnvironmentObject var model: AppModel
     @State private var angle: PhotoPadArt.Angle = .front
     @State private var showDetails = false
-    @State private var showKeyPicker = false
 
     private var photoAngle: PhotoPadArt.Angle {
         angle == .front && !visibleKeys(on: .front).contains(model.selected)
@@ -324,58 +323,14 @@ struct ButtonsPage: View {
     }
 
     private var keyPicker: some View {
-        Button {
-            showKeyPicker.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Text(PadArt.backKeyLabel(model.selected, t4nPro: true)).lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up").font(.system(size: 9, weight: .semibold))
+        let front = visibleKeys(on: .front).union(visibleKeys(on: .oblique))
+        let back = Set(PadArt.t4nProBackKeys)
+        return WorkspaceKeyPicker(selected: model.selected,
+            front: PadKey.all.map(\.id).filter(front.contains),
+            back: PadKey.all.map(\.id).filter(back.contains)) { key, view in
+                model.select(key)
+                angle = view
             }
-            .padding(.horizontal, 9)
-            .frame(width: 72, height: 28)
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("选择要调整的按键")
-        .accessibilityValue(PadArt.backKeyLabel(model.selected, t4nPro: true))
-        .popover(isPresented: $showKeyPicker, arrowEdge: .top) {
-            let frontKeys = visibleKeys(on: .front).union(visibleKeys(on: .oblique))
-            let backKeys = Set(PadArt.t4nProBackKeys)
-            VStack(alignment: .leading, spacing: 12) {
-                keyChoices("正面与肩键", keys: PadKey.all.filter { frontKeys.contains($0.id) }, view: .front)
-                Divider()
-                keyChoices("背键", keys: PadKey.all.filter { backKeys.contains($0.id) }, view: .rear)
-            }
-            .padding(14)
-            .frame(width: 258)
-        }
-    }
-
-    private func keyChoices(_ title: String, keys: [PadKey], view: PhotoPadArt.Angle) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(P.text2)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                ForEach(keys, id: \.id) { key in
-                    Button {
-                        model.select(key.id)
-                        angle = view
-                        showKeyPicker = false
-                    } label: {
-                        Text(PadArt.backKeyLabel(key.id, t4nPro: true))
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 26)
-                            .background(.white.opacity(key.id == model.selected ? 0.21 : 0.07),
-                                        in: RoundedRectangle(cornerRadius: 5))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(key.id == model.selected ? .isSelected : [])
-                }
-            }
-        }
     }
 
     private var anglePicker: some View {
@@ -527,12 +482,13 @@ struct ButtonsPage: View {
 
 struct MapPicker: View {
     let entry: MapEntry
+    var targetIDs: [UInt8] = PadKey.all.map(\.id)
     var allowShift = true
     let onPick: (MapEntry) -> Void
 
     private var options: [MapEntry] {
         var o: [MapEntry] = [MapEntry(mode: 0, keyID: 0)]
-        for k in PadKey.all { o.append(MapEntry(mode: 1, keyID: k.id)) }
+        for id in targetIDs { o.append(MapEntry(mode: 1, keyID: id)) }
         if allowShift { o.append(MapEntry(mode: 4, keyID: 0)) }
         return o
     }
@@ -1013,6 +969,68 @@ struct LightsPage: View {
             PadStage(glow: model.light.mode == 0 ? nil : glow, scaleLimit: 0.86)
                 .frame(maxWidth: 420, maxHeight: .infinity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+struct WorkspaceKeyPicker: View {
+    let selected: UInt8
+    let front: [UInt8]
+    let back: [UInt8]
+    let select: (UInt8, PhotoPadArt.Angle) -> Void
+    @State private var showKeyPicker = false
+
+    var body: some View {
+        Button {
+            showKeyPicker.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(PadArt.backKeyLabel(selected, t4nPro: true)).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up").font(.system(size: 9, weight: .semibold))
+            }
+            .padding(.horizontal, 9)
+            .frame(width: 72, height: 28)
+            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("选择要调整的按键")
+        .accessibilityValue(PadArt.backKeyLabel(selected, t4nPro: true))
+        .popover(isPresented: $showKeyPicker, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 12) {
+                keyChoices("正面与肩键", keys: front, view: .front)
+                if !back.isEmpty {
+                    Divider()
+                    keyChoices("背键", keys: back, view: .rear)
+                }
+            }
+            .padding(14)
+            .frame(width: 258)
+        }
+    }
+
+    private func keyChoices(_ title: String, keys: [UInt8], view: PhotoPadArt.Angle) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(P.text2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                ForEach(keys, id: \.self) { key in
+                    Button {
+                        select(key, view)
+                        showKeyPicker = false
+                    } label: {
+                        Text(PadArt.backKeyLabel(key, t4nPro: true))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(.white.opacity(key == selected ? 0.21 : 0.07),
+                                        in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(key == selected ? .isSelected : [])
+                }
+            }
         }
     }
 }

@@ -10,9 +10,11 @@ GameSir retains the final right of interpretation regarding the use of its brand
 
 ## Downloads and release notes
 
-The current version is **v1.0.3**, for Apple silicon Macs.
+The current stable version is **v1.0.3**, for Apple silicon Macs.
 
 [Download the latest release and read release notes](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/latest) · [Previous releases](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases) · [v1.0.3 release notes in the repository](releases/v1.0.3.md)
+
+[Download v1.0.4 Beta 1](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/tag/v1.0.4-beta.1) · Experimental Nova 2 Lite support in wired USB Xbox mode. Hardware validation pending.
 
 ## Supported controllers
 
@@ -22,13 +24,15 @@ I currently own and use only a Super Nova, so this is the controller tested on m
 | --- | --- |
 | GameSir Super Nova | USB wired support (Xbox mode). Configuration reads and button-mapping writes verified on hardware |
 | Nova Lite (`3537:1040`) | Experimental USB remapping, front and angled views, no rear view. Protocol unconfirmed. A valid mapping read is required before writing |
-| Nova 2 Lite (`3537:100F`) | Experimental USB remapping with front, angled and rear views. LT/RT select the angled view and L4/R4 select the rear. Tests show system input and passive FF7A reports. A dash indicates no separate paddle input |
+| Nova 2 Lite (`3537:100F`) | Experimental USB remapping with front, angled and rear views. LT/RT select the angled view and L4/R4 select the rear. The USB test requests and decodes the FF7A live stream for buttons, sticks, triggers and paddles. Testing is limited to wired USB Xbox mode. Hardware retest pending |
 | Other Windows catalog models (source groundwork) | Model/protocol/artwork registration; configuration reads and writes are incomplete and not claimed as supported |
 | Other unregistered models | Unsupported |
 
 Connect the controller with a USB data cable and switch it to **Xbox mode** as described in its manual. In wired Xbox mode the Super Nova identifies as `3537:100E`, which exposes the vendor configuration channel, so the app can read and write onboard configuration directly. Follow the manual for the exact switching steps. Configuration features currently support only Super Nova.
 
 ### Experimental controller support
+
+Nova 2 Lite has experimental stick, trigger and grip vibration settings over wired USB in Xbox mode. Each page reads the device first. Only settings with valid replies are editable. Note the original values before applying changes and check the readback result. If a partial write is reported, reload and verify both sides. Trigger curves require a valid firmware response. Persistence has not been verified on hardware.
 
 Both Nova models need hardware verification. Connect via USB, open Buttons, select a source, wait for a successful read, choose a target and apply. The app checks the original before writing and reads the result back. Test the output and reconnect to check persistence. Existing multi-key mappings are excluded. Nova illustrations are generated product representations. Artwork registration alone does not enable writes.
 

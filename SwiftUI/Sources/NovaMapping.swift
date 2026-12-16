@@ -169,7 +169,7 @@ struct NovaMappingPage: View {
             angle = .oblique
         } else if model == .second && (key == 36 || key == 37) {
             angle = .rear
-        } else if angle == .rear {
+        } else {
             angle = .front
         }
         Task { await editor.select(key, on: model) }
@@ -179,7 +179,7 @@ struct NovaMappingPage: View {
         SuperNovaWorkspace {
             SuperNovaStage(hasLiveInput: true) { width, height in
                 PhotoPadAngle(angle: angle, active: [editor.key], onSelect: choose,
-                              selectableKeys: Set(model.sources), highlightColor: Color(hex: 0x509BEF))
+                              selectableKeys: Set(model.sources), highlightColor: Color(hex: 0x91C3FF))
                     .environment(\.controllerArtwork, PhotoPadArt.nova(model))
                     .frame(width: width, height: height)
                     .disabled(editor.busy)
@@ -190,36 +190,38 @@ struct NovaMappingPage: View {
             }
             .overlay(alignment: .bottom) {
                 let art = PhotoPadArt.nova(model)
-                SuperNovaAnglePicker(selection: Binding(get: { angle }, set: { next in
-                    guard next != angle else { return }
-                    angle = next
-                    if art.scene(next)?.parts.contains(where: { $0.id == editor.key }) != true {
-                        choose(next == .rear ? 36 : 1)
-                    }
-                }), angles: art.availableAngles).disabled(editor.busy)
+                if art.availableAngles.contains(.rear) {
+                    SuperNovaAnglePicker(selection: Binding(get: { angle == .rear ? .rear : .front }, set: { next in
+                        guard next != angle else { return }
+                        angle = next
+                        if art.scene(next)?.parts.contains(where: { $0.id == editor.key }) != true {
+                            choose(next == .rear ? 36 : 1)
+                        }
+                    }), angles: [.front, .rear]).disabled(editor.busy)
+                }
             }
         } controls: {
-            HStack(spacing: 16) {
+            HStack(spacing: 20) {
                 Text("按键映射").font(.system(size: 14, weight: .semibold))
-                Picker("源按键", selection: Binding(get: { editor.key }, set: choose)) {
-                    ForEach(model.sources, id: \.self) { key in
-                        Text(GamepadSample.label(for: key)).tag(key)
+                WorkspaceKeyPicker(selected: editor.key, front: model.targets,
+                                   back: model.sources.filter { !model.targets.contains($0) }) { key, _ in
+                    choose(key)
+                }
+                Divider().frame(height: 34)
+                Text("映射到").foregroundStyle(P.text2)
+                if editor.original != nil {
+                    MapPicker(entry: editor.target.map { MapEntry(mode: 1, keyID: $0) } ?? .none,
+                              targetIDs: model.targets, allowShift: false) { entry in
+                        editor.target = entry.isEmpty ? nil : entry.keyID
                     }
-                }.labelsHidden().frame(width: 92)
-                Divider().frame(height: 32)
-                Text("映射到")
-                Picker("映射到", selection: $editor.target) {
-                    Text(editor.original == nil ? "尚未读取" : "原样（不映射）").tag(UInt8?.none)
-                    ForEach(model.targets, id: \.self) { key in
-                        Text(GamepadSample.label(for: key)).tag(Optional(key))
-                    }
-                }.labelsHidden().frame(width: 140).disabled(editor.original == nil)
-                Spacer()
+                } else {
+                    Text("尚未读取").foregroundStyle(P.text2).frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Button("重新读取") { Task { await editor.select(editor.key, on: model) } }
                 SuperNovaApply(enabled: editor.original != nil && editor.original?.target != editor.target && !editor.busy) {
                     Task { await editor.apply() }
                 }
-            }.disabled(editor.busy)
+            }.font(.system(size: 12)).disabled(editor.busy)
         }
         .task { await editor.select(1, on: model) }
         .onDisappear { editor.stop() }

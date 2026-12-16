@@ -2,9 +2,6 @@ name: Publish macOS release
 
 on:
   push:
-    branches: [main]
-    paths:
-      - '.github/workflows/release.yml'
     tags:
       - 'v*'
 
@@ -22,14 +19,16 @@ jobs:
         run: |
           set -euo pipefail
           version="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
-            version=v1.0.3
-          fi
           if gh release view "$version" >/dev/null 2>&1; then
             exit 0
           fi
           notes="releases/${version}.md"
           dmg="releases/GameSir Connect ${version} macOS arm64.dmg"
+          flags=()
+          if [[ "$version" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+            dmg="releases/GameSir-Connect-${version}-arm64.dmg"
+          fi
           test -s "$notes"
           test -s "$dmg"
-          gh release create "$version" "$dmg" --verify-tag --title "GameSir Connect $version" --notes-file "$notes"
+          gh release create "$version" "$dmg" "${flags[@]}" --verify-tag --title "GameSir Connect $version" --notes-file "$notes"

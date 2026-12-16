@@ -39,6 +39,7 @@ final class L10n: ObservableObject {
         "Gamepad test": ["zh": "按键测试", "en": "Gamepad Test"],
         "Test instruction": ["zh": "按下改过的实体键，查看它实际输出的按键。", "en": "Press a remapped button to see what the controller sends."],
         "Test idle": ["zh": "未检测到可测试的手柄", "en": "No controller detected"],
+        "Test wired Xbox only": ["zh": "请通过 USB 数据线连接手柄并切到 Xbox 模式", "en": "Connect the controller by USB and select Xbox mode"],
         "Test waiting": ["zh": "正在等待首个输入报告", "en": "Waiting for the first input report"],
         "Test retry": ["zh": "重新连接", "en": "Reconnect"],
         "Test stream unavailable": ["zh": "未能开启输入报告，请重新连接手柄", "en": "Could not start input reports. Reconnect the controller."],

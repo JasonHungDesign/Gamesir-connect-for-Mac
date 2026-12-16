@@ -60,6 +60,9 @@ struct ContentView: View {
             DiagnosticsView().environmentObject(model)
         }
         .environment(\.controllerArtwork, PhotoPadArt.artwork(for: model.sapJoyHardware ?? .superNova))
+        .onChange(of: model.novaModel) { nova in
+            if nova == .second && (page == .motion || page == .lights) { navigate(.buttons) }
+        }
         .preferredColorScheme(.dark)
         .id(l10n.code)
     }
@@ -73,7 +76,9 @@ struct ContentView: View {
 
     @ViewBuilder
     private var pageContent: some View {
-        if model.usesT4NProLayout && page.isPadSettings {
+        if model.novaModel == .second && page.isPadSettings {
+            Nova2SettingsPage(page: page).id(page)
+        } else if model.usesT4NProLayout && page.isPadSettings {
             SAPJoySettingsPage(page: page).id(page)
         } else {
             switch page {
