@@ -15,6 +15,7 @@ struct PadLearner: App {
 
 struct Panel: View {
     @StateObject private var g = Guide()
+    @State private var unplug = false
     @State private var confirm = false
     let blue = Color(red:0.49,green:0.76,blue:1)
     var body: some View {
@@ -24,6 +25,9 @@ struct Panel: View {
                 Text("手柄适配助手").font(.title2.bold())
                 Text("本地登记").foregroundStyle(.secondary)
                 Spacer()
+                Button(g.waitingForUSB ? "检测新手柄" : "插拔识别") {
+                    if g.waitingForUSB { g.scan(detectNew:true) } else { unplug = true }
+                }.disabled(g.running)
                 Button("重新扫描") { if g.trials.isEmpty { g.scan() } else { confirm = true } }.disabled(g.running)
                 Button("导出 JSON") { g.save() }
                     .buttonStyle(.borderedProminent).disabled(g.running)
@@ -33,7 +37,9 @@ struct Panel: View {
                     Text("设备信息").font(.headline)
                     TextField("手柄型号",text:$g.model)
                     TextField("连接方式与模式",text:$g.mode)
-                    if let match = g.input.identified {
+                    if g.input.learningUSB || (g.input.connected && g.input.identified == nil) {
+                        Text("只读采集 · 请核对型号与连接模式").font(.caption).foregroundStyle(blue)
+                    } else if let match = g.input.identified {
                         Text(match.label+" · "+match.id).foregroundStyle(blue)
                         if let config = g.input.config {
                             if let reader = g.input.stream {
@@ -64,7 +70,7 @@ struct Panel: View {
                                 Text("GameController").foregroundStyle(blue)
                                 Text(c.vendorName ?? "系统手柄")
                             }
-                            if !g.input.connected { Text("连接手柄后点「重新扫描」") }
+                            if !g.input.connected { Text(g.waitingForUSB ? "插入手柄后点「检测新手柄」" : "连接手柄后点「重新扫描」") }
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
                     if !g.input.permission {
@@ -126,6 +132,12 @@ struct Panel: View {
         .background(Color(red:0.05,green:0.085,blue:0.135))
         .onAppear { g.scan() }
         .onDisappear { g.timer?.invalidate(); g.input.readers.forEach { $0.close() } }
+        .alert("请先拔下目标手柄",isPresented:$unplug) {
+            Button("取消",role:.cancel) {}
+            Button("已拔下，开始识别") { g.scan(markBaseline:true) }
+        } message: {
+            Text("将清空本次登记，请先导出。下一步只连接这一只 USB 手柄，不要插入其他设备。助手会读取新增接口的原始输入。")
+        }
         .alert("重新扫描会清空本次登记记录",isPresented:$confirm) {
             Button("取消",role:.cancel) {}
             Button("清空并扫描",role:.destructive) { g.scan() }
@@ -142,7 +154,7 @@ struct Panel: View {
             } else {
                 HStack {
                     Button(g.current == nil ? "开始登记" : "重新登记") { g.begin() }
-                        .buttonStyle(.borderedProminent).disabled(!g.input.connected || g.input.ambiguous)
+                        .buttonStyle(.borderedProminent).disabled(g.waitingForUSB || g.input.ambiguous || (g.input.controller == nil && !g.input.readers.contains { $0.info.opened }))
                     Button(g.current?.outcome == "candidate" ? "下一项" : "跳过") { g.next() }
                 }.controlSize(.large)
             }

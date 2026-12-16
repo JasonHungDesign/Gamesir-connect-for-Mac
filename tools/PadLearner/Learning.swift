@@ -111,6 +111,12 @@ func selfTest() {
     let data = try! JSONEncoder().encode(report)
     let parsed = try! JSONSerialization.jsonObject(with:data) as! [String:Any]
     precondition((parsed["trials"] as? [Any])?.count == 1)
+    precondition(CapturePolicy.vendorUSB("USB",page:0xff7a,newlyAttached:true))
+    precondition(!CapturePolicy.vendorUSB("USB",page:0xff7a,newlyAttached:false))
+    precondition(!CapturePolicy.vendorUSB("Bluetooth",page:0xff7a,newlyAttached:true))
+    precondition(!CapturePolicy.vendorUSB("USB",page:1,newlyAttached:true))
+    precondition(CapturePolicy.sensitive(page:7,usage:4) && CapturePolicy.sensitive(page:1,usage:2))
+    print("PASS vendor USB isolation and sensitive usage checks")
     precondition(Set(WiredDevice.all.map(\.id)).count == 17)
     precondition(WiredDevice.match("3537:100F",transport:"Bluetooth") == nil)
     precondition(WiredDevice.match("3537:103E",transport:"USB") == nil)

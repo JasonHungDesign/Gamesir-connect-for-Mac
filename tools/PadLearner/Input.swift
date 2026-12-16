@@ -1,5 +1,6 @@
 import Foundation
 import GameController
+import IOKit
 import IOKit.hid
 
 struct Interface: Codable {
@@ -13,21 +14,33 @@ struct Interface: Codable {
     var requestResult: String?
 }
 
+enum CapturePolicy {
+    static func vendorUSB(_ transport:String, page:Int, newlyAttached:Bool) -> Bool {
+        newlyAttached && transport.uppercased() == "USB" && (0xff00...0xffff).contains(page)
+    }
+    static func sensitive(page:Int, usage:Int) -> Bool {
+        page == 7 || (page == 1 && [1,2,6,7].contains(usage))
+    }
+}
+
 final class Reader {
     let device: IOHIDDevice
     var info: Interface
     let buffer: UnsafeMutablePointer<UInt8>
     var latest: [String:[UInt8]] = [:]
     var count = 0
-    init?(_ d: IOHIDDevice) {
+    init?(_ d: IOHIDDevice, newlyAttached:Bool) {
         func number(_ key:String) -> Int { (IOHIDDeviceGetProperty(d,key as CFString) as? NSNumber)?.intValue ?? 0 }
         let vid = number(kIOHIDVendorIDKey), pid = number(kIOHIDProductIDKey)
         let page = number(kIOHIDPrimaryUsagePageKey), usage = number(kIOHIDPrimaryUsageKey)
         let transport = IOHIDDeviceGetProperty(d,kIOHIDTransportKey as CFString) as? String ?? "?"
         let match = WiredDevice.match(String(format:"%04X:%04X",vid,pid),transport:transport)
+        let standard = page == 1 && [4,5,8].contains(usage)
+        let vendor = CapturePolicy.vendorUSB(transport,page:page,newlyAttached:newlyAttached)
+        guard standard || vendor || match != nil || (vid == 0x3537 && page >= 0xff00) else { return nil }
         let reports = USBReports(d)
         let sap = match?.model == "T4NPro" && reports.sapJoy
-        let capture = sap || (page == 1 && [4,5,8].contains(usage)) || (vid == 0x3537 && page >= 0xff00)
+        let capture = sap || (!reports.hasSensitiveInput && (standard || vendor || (vid == 0x3537 && page >= 0xff00)))
         guard capture || match != nil else { return nil }
         buffer = .allocate(capacity:4096)
         device = d
@@ -79,7 +92,13 @@ final class Input {
     var connected: Bool { !readers.isEmpty || controller != nil }
     var counts: [Int] { readers.map(\.count) }
     var names: [String] = []
-    func scan() {
+    private var baseline: Set<UInt64>?
+    var learningUSB = false
+    private func registryID(_ device: IOHIDDevice) -> UInt64? {
+        var id: UInt64 = 0
+        return IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(device), &id) == KERN_SUCCESS ? id : nil
+    }
+    func scan(markBaseline: Bool = false, detectNew: Bool = false) {
         readers.forEach { $0.close() }
         if let manager { IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) }
         let manager = IOHIDManagerCreate(kCFAllocatorDefault,0)
@@ -87,10 +106,20 @@ final class Input {
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         self.manager = manager
         let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
-        readers = devices.compactMap(Reader.init).sorted { $0.info.usage < $1.info.usage }
+        if markBaseline { baseline = Set(devices.compactMap(registryID)) }
+        learningUSB = detectNew && baseline != nil
+        if !markBaseline && !learningUSB { baseline = nil }
+        readers = devices.compactMap { d -> Reader? in
+            if markBaseline { return nil }
+            if learningUSB {
+                guard let id = registryID(d), baseline?.contains(id) == false,
+                      IOHIDDeviceGetProperty(d,kIOHIDTransportKey as CFString) as? String == "USB" else { return nil }
+            }
+            return Reader(d,newlyAttached:learningUSB)
+        }.sorted { $0.info.usage < $1.info.usage }
         let pads = GCController.controllers().filter { $0.extendedGamepad != nil }
-        controller = pads.count == 1 ? pads.first : nil
-        ambiguous = pads.count > 1 || Set(readers.map {
+        controller = !markBaseline && !learningUSB && pads.count == 1 ? pads.first : nil
+        ambiguous = (!learningUSB && pads.count > 1) || Set(readers.map { $0.info.vidPID }).count > 1 || Set(readers.map {
             IOHIDDeviceGetProperty($0.device,kIOHIDLocationIDKey as CFString) as? NSNumber ?? 0
         }).count > 1
         if !ambiguous { readers.forEach { $0.open() } }
@@ -109,5 +138,5 @@ final class Input {
         }
         return result
     }
-    var layout: [String] { names + ["LX","LY","RX","RY","DPadX","DPadY"] }
+    var layout: [String] { controller == nil ? [] : names + ["LX","LY","RX","RY","DPadX","DPadY"] }
 }

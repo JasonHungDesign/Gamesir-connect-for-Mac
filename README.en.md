@@ -16,7 +16,7 @@ The current stable version is **v1.0.3**, for Apple silicon Macs.
 
 [Download v1.0.4 Beta 1](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/releases/tag/v1.0.4-beta.1) · Experimental Nova 2 Lite support in wired USB Xbox mode. Hardware validation pending.
 
-[Download PadLearner 1.1.1 (DMG)](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.1.1-arm64.dmg) · [Submit controller data](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
+[Download PadLearner 1.2.0 (DMG)](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.2.0-arm64.dmg) · [Submit controller data](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
 
 ## Supported controllers
 
@@ -49,7 +49,7 @@ Current builds use an ad hoc signature. After rebuilding the app or upgrading th
 
 ## Help expand controller support
 
-[Download PadLearner 1.1.1 (DMG)](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.1.1-arm64.dmg) · [Submit controller data](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
+[Download PadLearner 1.2.0 (DMG)](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/raw/main/releases/PadLearner-1.2.0-arm64.dmg) · [Submit controller data](https://github.com/JasonHungDesign/Gamesir-connect-for-Mac/issues/new?template=padlearner.md)
 
 ### Contribute input samples
 
@@ -58,6 +58,8 @@ Apple silicon, macOS 13 or later. The standalone assistant is ad hoc signed and 
 1. Connect one controller by USB in Xbox mode. Open PadLearner and grant Input Monitoring access.
 2. Follow the button, trigger and stick prompts. Skip missing controls. Select **导出 JSON** to save your samples. No configuration changes are needed.
 3. Review raw inputs and notes and remove personal information. Use the submission link above to attach the JSON or ZIP to a **public** issue. Include the model, firmware if known, connection mode and any missing inputs.
+
+**USB detection** Unknown models need no prior HID registration. Try a normal scan first. If the controller or its input is missing, select **插拔识别**, unplug the controller and confirm. Reconnect only that controller, wait a few seconds and select **检测新手柄**. Confirm or enter the controller model and connection mode. This read-only scan uses newly attached USB gamepad and vendor interfaces without sending configuration commands. If frame counts stay at zero, export the JSON and mention this in your report.
 
 [PadLearner](tools/PadLearner/) recognizes 17 wired USB identities across 7 models, guides button, stick and trigger tests, and exports HID interface details and samples. Only matching Super Nova, Nova Lite and Nova 2 Lite interfaces offer configuration. Both Nova Lite models are experimental. Save a separate report for each connection mode and review raw samples before sharing.
 

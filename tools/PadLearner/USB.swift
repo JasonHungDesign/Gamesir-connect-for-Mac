@@ -25,6 +25,7 @@ struct WiredDevice: Codable {
 
 struct USBReports: Codable {
     var inputIDs = [Int](), outputIDs = [Int](), featureIDs = [Int]()
+    var hasSensitiveInput = false
     var descriptorHex = ""
     init() {}
     init(_ d: IOHIDDevice) {
@@ -33,6 +34,9 @@ struct USBReports: Codable {
         }
         let elements = IOHIDDeviceCopyMatchingElements(d,nil,0) as? [IOHIDElement] ?? []
         for element in elements {
+            if CapturePolicy.sensitive(page:Int(IOHIDElementGetUsagePage(element)),usage:Int(IOHIDElementGetUsage(element))) {
+                hasSensitiveInput = true
+            }
             let id = Int(IOHIDElementGetReportID(element))
             switch IOHIDElementGetType(element).rawValue {
             case 1...5: if !inputIDs.contains(id) { inputIDs.append(id) }
@@ -70,7 +74,7 @@ extension Input {
         return matches.first
     }
     var config: String? {
-        guard identified != nil else { return nil }
+        guard !learningUSB, identified != nil else { return nil }
         let links = readers.compactMap { $0.info.configuration }
         return links.count == 1 ? links.first : nil
     }

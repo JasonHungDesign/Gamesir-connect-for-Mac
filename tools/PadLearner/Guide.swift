@@ -55,14 +55,21 @@ final class Guide: ObservableObject {
     var current: Trial? { trials.last { $0.key == prompt.id } }
     var results: [Trial] { Prompt.all.compactMap { p in trials.last { $0.key == p.id } } }
     var learned: Int { results.filter { !$0.candidates.isEmpty }.count }
-    func scan() {
+    @Published var waitingForUSB = false
+    func scan(markBaseline:Bool = false, detectNew:Bool = false) {
         timer?.invalidate()
-        input.scan()
-        model = input.identified?.label ?? input.controller?.vendorName ?? ""
+        input.scan(markBaseline:markBaseline,detectNew:detectNew)
+        waitingForUSB = markBaseline || (detectNew && (!input.connected || input.ambiguous))
+        model = input.identified?.label ?? input.controller?.vendorName ?? input.readers.first?.info.name ?? ""
         mode = input.identified == nil ? (input.readers.first?.info.transport ?? "") : "USB 有线"
         notes = ""
         recent = [:]; live = [:]; trials = []; index = 0; free = false; tick = -1
         status = input.ambiguous ? "请只连接一个手柄，再重新扫描" : "请先动一下摇杆再松开，检查是否收到输入"
+        if waitingForUSB {
+            status = markBaseline ? "现在只插入目标手柄，等待几秒后点击「检测新手柄」" : "未找到唯一的 USB 手柄接口，请确认连接后再次检测"
+        } else if input.learningUSB && !input.readers.contains(where: { $0.info.opened }) {
+            status = "未打开输入接口，请检查权限。可直接导出接口资料"
+        }
         scanTime = Date(); start = scanTime
         timer = Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
